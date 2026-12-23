@@ -15,6 +15,12 @@ How to write an entry:
 
 ## Unreleased
 
+### Added
+
+- **Waxum template.** A WhatsApp REST API with webhooks and a web console, in one step: link numbers
+  by QR code, or use Meta's official Cloud API. Its console and API are closed behind a generated
+  token.
+
 ## v0.1.0-rc.47 (2026-12-23)
 
 ### Security

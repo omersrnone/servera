@@ -188,6 +188,7 @@ belong to their owners and only name the app a template deploys.
 | Hasura | Simple Icons 16.40.0 |
 | OpenList | a generic file tree mark, Lucide's [folder-tree](https://lucide.dev/icons/folder-tree) (ISC): OpenList's own logo is [CC BY-NC-SA 4.0](https://github.com/OpenListTeam/Logo), which does not allow commercial use |
 | RSSHub | its logo from [DIYgod/RSSHub](https://github.com/DIYgod/RSSHub/blob/master/lib/assets/logo.svg) (AGPL-3.0), drawn as it is |
+| Waxum | its logo from [imtaqin/waxum](https://github.com/imtaqin/waxum/blob/main/assets/logo.png) (MIT), redrawn as a one-color mark |
 
 ## Adding a template
 

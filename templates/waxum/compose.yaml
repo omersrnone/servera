@@ -1,0 +1,32 @@
+# Waxum. A Servera template (templates/README.md); `docker compose up` runs it too (set
+# SUPERADMIN_TOKEN and JWT_SECRET).
+# Its console and its API both ask for the generated SUPERADMIN_TOKEN: the console on its sign-in
+# page, the API as `Authorization: Bearer <token>`. Without one Waxum would make a token at each
+# start and print it to the log.
+x-servera:
+  name: Waxum
+  description: A WhatsApp REST API with webhooks and a web console, for numbers linked by QR code (unofficial, WhatsApp may ban them) or on Meta's Cloud API.
+  category: Communication
+  website: https://waxum.imtaqin.id
+  license: MIT
+  signIn: { passwordVariable: SUPERADMIN_TOKEN }
+  icon: { color: "#189172" }
+
+services:
+  waxum:
+    image: fdciabdul/waxum:0.19.0
+    x-servera: { name: Waxum }
+    ports: ["3451:3451"]
+    environment:
+      SUPERADMIN_TOKEN: ${SUPERADMIN_TOKEN}
+      # Signs the API tokens made for single sessions; without it they stop working at each restart.
+      JWT_SECRET: ${JWT_SECRET}
+      # The address Swagger UI (/swagger-ui) sends its requests to.
+      PUBLIC_BASE_URL: https://${SERVERA_PUBLIC_DOMAIN:-localhost}
+    # The linked numbers, their messages and Waxum's SQLite database. NATS, which Waxum's own Compose
+    # file adds, only fans events out to other programs, so it is left out.
+    volumes:
+      - sessions:/app/whatsapp_sessions
+
+volumes:
+  sessions:
