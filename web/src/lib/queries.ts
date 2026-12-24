@@ -26,6 +26,7 @@ export const keys = {
   version: ['system', 'version'] as const,
   upgrade: ['system', 'upgrade'] as const,
   cloudflare: ['settings', 'cloudflare'] as const,
+  hetzner: ['settings', 'hetzner'] as const,
   publish: ['settings', 'publish'] as const,
   domainsSettings: ['settings', 'domains'] as const,
   domainsCheck: (panel: string, base: string) => ['settings', 'domains', 'check', panel, base] as const,
@@ -165,6 +166,7 @@ export const meQuery = queryOptions({ queryKey: keys.me, queryFn: api.me, staleT
 export const githubQuery = queryOptions({ queryKey: keys.github, queryFn: api.github })
 export const gitConnectionsQuery = queryOptions({ queryKey: keys.gitConnections, queryFn: api.gitConnections })
 export const cloudflareQuery = queryOptions({ queryKey: keys.cloudflare, queryFn: api.cloudflare })
+export const hetznerQuery = queryOptions({ queryKey: keys.hetzner, queryFn: api.hetzner })
 export const publishQuery = queryOptions({ queryKey: keys.publish, queryFn: api.publishState })
 export const registriesQuery = (workspaceId: UUID) =>
   queryOptions({ queryKey: keys.registries(workspaceId), queryFn: () => api.registries(workspaceId) })

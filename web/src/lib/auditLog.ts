@@ -209,6 +209,8 @@ const SAYS: Record<string, Says> = {
   'settings.recovery_kit.saved': 'saved the recovery kit',
   'settings.cloudflare.save': 'connected Cloudflare',
   'settings.cloudflare.delete': 'disconnected Cloudflare',
+  'settings.hetzner.save': 'set up build servers at Hetzner',
+  'settings.hetzner.delete': 'disconnected Hetzner',
   'control_plane.backup': 'backed up Servera itself',
   'system.upgrade': (d) => `updated Servera to ${text(d.to)}`,
   'system.upgrade_nodes': (d) => `updated the servers to ${text(d.to)}`,

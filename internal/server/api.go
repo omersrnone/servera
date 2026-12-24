@@ -467,9 +467,12 @@ type meResponse struct {
 	BaseDomain string `json:"baseDomain"`
 	// Door is how visitors reach the installation: none while it is private, on its own computer
 	// only (ADR 0099).
-	Door       string      `json:"door" enum:"none,address,cloudflare"`
-	User       User        `json:"user"`
-	Workspaces []Workspace `json:"workspaces" nullable:"false"`
+	Door string `json:"door" enum:"none,address,cloudflare"`
+	// TemporaryBuildServers: Hetzner is connected, and a service set to build on a build server gets one
+	// ordered when none has a place (ADR 0122).
+	TemporaryBuildServers bool        `json:"temporaryBuildServers"`
+	User                  User        `json:"user"`
+	Workspaces            []Workspace `json:"workspaces" nullable:"false"`
 	// Invitations are the open invitations for the account's own address, to join from the
 	// dashboard.
 	Invitations []MyInvitation `json:"invitations" nullable:"false"`
@@ -495,7 +498,12 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	if invs == nil {
 		invs = []MyInvitation{}
 	}
-	writeJSON(w, http.StatusOK, meResponse{BaseDomain: s.baseDomain(), Door: s.door(), User: *u, Workspaces: wss, Invitations: invs})
+	hetzner, _, err := s.hetzner(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, meResponse{BaseDomain: s.baseDomain(), Door: s.door(), TemporaryBuildServers: hetzner != nil, User: *u, Workspaces: wss, Invitations: invs})
 }
 
 func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Ban, BrushCleaning, Hammer, CircleArrowUp, CircleCheck, Ellipsis, House, Info, Plus, SquareTerminal, Trash2, Truck } from 'lucide-react'
 import { Group, Row } from '@/components/Pane'
@@ -12,7 +12,7 @@ import { api, errorMessage } from '@/lib/api'
 import { useDialog, type DialogState } from '@/lib/dialog'
 import { pluralize } from '@/lib/format'
 import { withViewTransition } from '@/lib/motion'
-import { keys } from '@/lib/queries'
+import { keys, meQuery } from '@/lib/queries'
 import type { ClusterNode, DrainResult, NodeContents, NodeSummary, NodeVolume } from '@/lib/types'
 import { JoinDialog } from './AddServerDialog'
 import { buildsLost, lostWith } from './contents'
@@ -66,7 +66,7 @@ export function ServerMenu({
     onSuccess: refresh,
   })
   const stop = useDialog()
-  const lost = buildsLost(n, servers, contents)
+  const lost = buildsLost(n, servers, contents, useQuery(meQuery).data?.temporaryBuildServers)
   const joining = n.status === 'pending'
   return (
     <>

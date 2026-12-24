@@ -312,6 +312,15 @@ func (s *Server) desiredStateWithSnapshot(ctx context.Context, nodeID uuid.UUID,
 		return ds, err
 	}
 
+	// A temporary build server (ADR 0122) gets the private network and nothing else: no routes, whose
+	// certificates it would order, and nothing of anybody's services.
+	if self.Temporary {
+		if self.MeshIndex != nil {
+			ds.Mesh, err = s.meshOf(ctx, self)
+		}
+		return ds, err
+	}
+
 	// After the home moved, every server passes the dashboard and the buckets on to it, and is told
 	// where on the mesh it is: names may lead to any of them, and the old one may be switched off
 	// (ADR 0115).
@@ -863,44 +872,9 @@ func (s *Server) desiredStateWithSnapshot(ctx context.Context, nodeID uuid.UUID,
 
 	// Mesh.
 	if self.MeshIndex != nil {
-		mesh := &protocol.Mesh{
-			Index:      *self.MeshIndex,
-			Address:    fmt.Sprintf("10.127.0.%d/16", *self.MeshIndex),
-			ListenPort: meshListenPort,
-		}
-		nodes, err := s.store.ListNodes(ctx)
+		mesh, err := s.meshOf(ctx, self)
 		if err != nil {
 			return ds, err
-		}
-		// A server behind a router (ADR 0085) listens on any port (nobody dials it), reaches the
-		// public servers directly, and the others behind routers through the hub.
-		var hub *Node
-		var relayed []string
-		if !self.Public {
-			mesh.ListenPort = 0
-			hub = s.meshHub(nodes)
-		}
-		for _, n := range nodes {
-			if n.ID == nodeID || n.MeshIndex == nil || n.WGPublicKey == "" || n.Status == "disabled" {
-				continue
-			}
-			ranges := []string{fmt.Sprintf("10.127.0.%d/32", *n.MeshIndex), fmt.Sprintf("10.%d.0.0/16", 128+*n.MeshIndex)}
-			if !self.Public && !n.Public {
-				relayed = append(relayed, ranges...)
-				continue
-			}
-			endpoint := n.MeshEndpoint
-			if !n.Public {
-				endpoint = "" // learned from its packets, never pinned
-			}
-			mesh.Peers = append(mesh.Peers, protocol.MeshPeer{Index: *n.MeshIndex, PublicKey: n.WGPublicKey, Endpoint: endpoint, AllowedIPs: ranges})
-		}
-		if hub != nil {
-			for i := range mesh.Peers {
-				if mesh.Peers[i].Index == *hub.MeshIndex {
-					mesh.Peers[i].AllowedIPs = append(mesh.Peers[i].AllowedIPs, relayed...)
-				}
-			}
 		}
 		for envID := range localEnvs {
 			subnets, err := s.store.EnvironmentSubnets(ctx, envID)
@@ -921,7 +895,6 @@ func (s *Server) desiredStateWithSnapshot(ctx context.Context, nodeID uuid.UUID,
 		for t := range publicTargets {
 			mesh.PublicTargets = append(mesh.PublicTargets, t)
 		}
-		sort.Slice(mesh.Peers, func(i, j int) bool { return mesh.Peers[i].Index < mesh.Peers[j].Index })
 		sort.Slice(mesh.EnvRules, func(i, j int) bool { return mesh.EnvRules[i].LocalSubnet < mesh.EnvRules[j].LocalSubnet })
 		sort.Strings(mesh.PublicTargets)
 		ds.Mesh = mesh
@@ -965,6 +938,51 @@ func (s *Server) desiredStateWithSnapshot(ctx context.Context, nodeID uuid.UUID,
 	return ds, nil
 }
 
+// meshOf is the private network as a server on it sees it: itself and its peers.
+func (s *Server) meshOf(ctx context.Context, self Node) (*protocol.Mesh, error) {
+	mesh := &protocol.Mesh{
+		Index:      *self.MeshIndex,
+		Address:    fmt.Sprintf("10.127.0.%d/16", *self.MeshIndex),
+		ListenPort: meshListenPort,
+	}
+	nodes, err := s.store.ListMeshNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// A server behind a router (ADR 0085) listens on any port (nobody dials it), reaches the
+	// public servers directly, and the others behind routers through the hub.
+	var hub *Node
+	var relayed []string
+	if !self.Public {
+		mesh.ListenPort = 0
+		hub = s.meshHub(nodes)
+	}
+	for _, n := range nodes {
+		if n.ID == self.ID || n.MeshIndex == nil || n.WGPublicKey == "" || n.Status == "disabled" {
+			continue
+		}
+		ranges := []string{fmt.Sprintf("10.127.0.%d/32", *n.MeshIndex), fmt.Sprintf("10.%d.0.0/16", 128+*n.MeshIndex)}
+		if !self.Public && !n.Public {
+			relayed = append(relayed, ranges...)
+			continue
+		}
+		endpoint := n.MeshEndpoint
+		if !n.Public {
+			endpoint = "" // learned from its packets, never pinned
+		}
+		mesh.Peers = append(mesh.Peers, protocol.MeshPeer{Index: *n.MeshIndex, PublicKey: n.WGPublicKey, Endpoint: endpoint, AllowedIPs: ranges})
+	}
+	if hub != nil {
+		for i := range mesh.Peers {
+			if mesh.Peers[i].Index == *hub.MeshIndex {
+				mesh.Peers[i].AllowedIPs = append(mesh.Peers[i].AllowedIPs, relayed...)
+			}
+		}
+	}
+	sort.Slice(mesh.Peers, func(i, j int) bool { return mesh.Peers[i].Index < mesh.Peers[j].Index })
+	return mesh, nil
+}
+
 // isControlPlaneNode: the dashboard route is served by the node that runs the control
 // plane (the bootstrap node), whose edge can reach servera-server by name.
 // routeOfflineAfter is how long the servers running all of a service's replicas must have been
@@ -980,7 +998,7 @@ func (s *Server) meshHub(nodes []Node) *Node {
 	bestOnline := false
 	for i := range nodes {
 		n := &nodes[i]
-		if !n.Public || n.MeshIndex == nil || n.WGPublicKey == "" || n.Status == "disabled" {
+		if !n.Public || n.Temporary || n.MeshIndex == nil || n.WGPublicKey == "" || n.Status == "disabled" {
 			continue
 		}
 		online := s.hub.Online(n.ID)

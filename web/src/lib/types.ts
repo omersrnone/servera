@@ -363,6 +363,9 @@ export type CloudflarePlan = Schemas['CloudflarePlan']
 
 export type CloudflareStatus = Schemas['CloudflareStatus']
 
+/** The Hetzner project that temporary build servers are ordered in (ADR 0122). */
+export type HetznerStatus = Schemas['HetznerStatus']
+
 export type CloudflareZoneDomain = Schemas['CfZoneDomain']
 
 /** The signed-in account's security (ADR 0034). */

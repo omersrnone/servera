@@ -184,9 +184,9 @@ export const takesWork = (n: ClusterNode) => n.online && n.schedulable && !behin
  * What becomes of what runs on a server that is away (docs/guides/servers.md, "When a server is
  * lost"): what keeps no data starts on the others, except off a server behind a router.
  */
-export function meanwhile(n: ClusterNode, contents: NodeContents | undefined, canMove: boolean, servers: ClusterNode[] = []): string | undefined {
-  // Known also when Servera restarted since: no other build server is there to build instead.
-  const builds = n.buildServer && !!contents?.buildsFor.length && !servers.some((s) => s.id !== n.id && s.buildServer && s.online) && 'What is built on it cannot be deployed until it is back.'
+export function meanwhile(n: ClusterNode, contents: NodeContents | undefined, canMove: boolean, servers: ClusterNode[] = [], ordered = false): string | undefined {
+  // Known also when Servera restarted since: no other build server is there to build instead, nor ordered.
+  const builds = n.buildServer && !ordered && !!contents?.buildsFor.length && !servers.some((s) => s.id !== n.id && s.buildServer && s.online) && 'What is built on it cannot be deployed until it is back.'
   return [runsMeanwhile(n, contents, canMove, !!builds), builds].filter(Boolean).join(' ') || undefined
 }
 

@@ -82,6 +82,17 @@ var settingsRoutes = []route{
 		Description: "Disconnects Cloudflare. Existing DNS records stay in Cloudflare.",
 		Status:      http.StatusNoContent, Handler: (*Server).deleteCloudflare},
 
+	{Method: http.MethodGet, Path: "/settings/hetzner", Access: accessInstanceAdmin,
+		Description: "The Hetzner Cloud project temporary build servers are ordered in, and the server types to choose from.",
+		Response:    hetznerStatus{}, Handler: (*Server).getHetzner},
+	{Method: http.MethodPut, Path: "/settings/hetzner", Access: accessInstanceAdmin, NoAsk: enteredAgain,
+		Description: "Connects a Hetzner Cloud project, or changes which server builds run on. Saved after checking that the token may write. 409 when the token is replaced while a build server is in use.",
+		Request:     putHetznerRequest{}, Response: hetznerStatus{}, Handler: (*Server).putHetzner},
+	{Method: http.MethodDelete, Path: "/settings/hetzner", Access: accessInstanceAdmin, NoAsk: enteredAgain,
+		Description: "Disconnects Hetzner, after deleting its build servers. 409 while one is in use, and when they cannot be deleted, unless forced.",
+		Request:     deleteHetznerRequest{},
+		Status:      http.StatusNoContent, Handler: (*Server).deleteHetzner},
+
 	{Method: http.MethodGet, Path: "/settings/notifications", Access: accessInstanceAdmin,
 		Response: notificationSettings{}, Handler: (*Server).listChannels},
 	{Method: http.MethodPost, Path: "/settings/notifications", Access: accessInstanceAdmin, NoAsk: onlyAdds,

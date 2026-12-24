@@ -13492,6 +13492,103 @@
         "x-servera-access": "instance-admin"
       }
     },
+    "/settings/hetzner": {
+      "get": {
+        "description": "The Hetzner Cloud project temporary build servers are ordered in, and the server types to choose from.",
+        "operationId": "getHetzner",
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HetznerStatus"
+                }
+              }
+            }
+          }
+        },
+        "x-servera-access": "instance-admin"
+      },
+      "put": {
+        "description": "Connects a Hetzner Cloud project, or changes which server builds run on. Saved after checking that the token may write. 409 when the token is replaced while a build server is in use.",
+        "operationId": "putHetzner",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutHetznerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HetznerStatus"
+                }
+              }
+            }
+          }
+        },
+        "x-servera-access": "instance-admin"
+      },
+      "delete": {
+        "description": "Disconnects Hetzner, after deleting its build servers. 409 while one is in use, and when they cannot be deleted, unless forced.",
+        "operationId": "deleteHetzner",
+        "parameters": [
+          {
+            "name": "force",
+            "in": "query",
+            "description": "Disconnect although build servers may be left at Hetzner. They cost money until someone deletes them there; their names begin with servera-build-.",
+            "schema": {
+              "description": "Disconnect although build servers may be left at Hetzner. They cost money until someone deletes them there; their names begin with servera-build-.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "x-servera-access": "instance-admin"
+      }
+    },
     "/settings/notifications": {
       "get": {
         "description": "",
@@ -23301,6 +23398,97 @@
         ],
         "type": "object"
       },
+      "HetznerLocation": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "priceHourly": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "priceHourly"
+        ],
+        "type": "object"
+      },
+      "HetznerServerType": {
+        "properties": {
+          "arch": {
+            "enum": [
+              "amd64",
+              "arm64"
+            ],
+            "type": "string"
+          },
+          "cores": {
+            "type": "integer"
+          },
+          "diskGB": {
+            "type": "integer"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/HetznerLocation"
+            },
+            "type": "array"
+          },
+          "memoryGB": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "arch",
+          "cores",
+          "memoryGB",
+          "diskGB",
+          "locations"
+        ],
+        "type": "object"
+      },
+      "HetznerStatus": {
+        "properties": {
+          "buildsPerServer": {
+            "type": "integer"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "maxServers": {
+            "type": "integer"
+          },
+          "serverType": {
+            "type": "string"
+          },
+          "serverTypes": {
+            "items": {
+              "$ref": "#/components/schemas/HetznerServerType"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connected",
+          "serverType",
+          "location",
+          "buildsPerServer",
+          "maxServers",
+          "serverTypes"
+        ],
+        "type": "object"
+      },
       "HomeAddress": {
         "properties": {
           "problem": {
@@ -24617,6 +24805,9 @@
             },
             "type": "array"
           },
+          "temporaryBuildServers": {
+            "type": "boolean"
+          },
           "user": {
             "$ref": "#/components/schemas/User"
           },
@@ -24630,6 +24821,7 @@
         "required": [
           "baseDomain",
           "door",
+          "temporaryBuildServers",
           "user",
           "workspaces",
           "invitations"
@@ -28458,6 +28650,30 @@
           "files",
           "files"
         ],
+        "type": "object"
+      },
+      "PutHetznerRequest": {
+        "properties": {
+          "buildsPerServer": {
+            "description": "How many builds one server does at once, 1 to 20; 2 at first. When all servers are full, another is ordered.",
+            "type": "integer"
+          },
+          "location": {
+            "type": "string"
+          },
+          "maxServers": {
+            "description": "How many servers may be paid for in the same hour, 1 to 20; 2 at first. Builds beyond it wait.",
+            "type": "integer"
+          },
+          "serverType": {
+            "description": "Left out with a new connection, a type that suits this installation is chosen.",
+            "type": "string"
+          },
+          "token": {
+            "description": "A read and write API token of a Hetzner Cloud project. Left out, the stored one stays.",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "PutPoolingRequest": {

@@ -151,6 +151,7 @@ describe('what becomes of the services of a server that is away', () => {
     expect(meanwhile(builder, asked([], { reported: false }), true, [builder])).toBe(stuck)
     expect(meanwhile(builder, asked(['web']), true, [builder])).toBe(`Its services start on your other servers. ${stuck}`)
     expect(meanwhile(builder, asked([]), true, [builder, server('b', { buildServer: true })])).toBe('Nothing waits for it.')
+    expect(meanwhile(builder, asked([]), true, [builder], true)).toBe('Nothing waits for it.') // one is ordered instead
     expect(meanwhile(builder, asked([], { buildsFor: [] }), true, [builder])).toBe('Nothing waits for it.')
   })
   it('says when nothing waits, and nothing when that is not known', () => {

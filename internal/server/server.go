@@ -104,6 +104,8 @@ type Config struct {
 	NodeLostAfter time.Duration
 	// CloudflareAPI is Cloudflare's v4 API base URL (ADR 0023); tests point it elsewhere.
 	CloudflareAPI string
+	// HetznerAPI is Hetzner's Cloud API base URL (ADR 0122); tests point it elsewhere.
+	HetznerAPI string
 	// Tunnel is "cloudflare" for an installation with no public server (ADR 0086): the control
 	// plane keeps a Cloudflare Tunnel and a record for every hostname it serves.
 	Tunnel string
@@ -337,6 +339,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.runDomainMoves(ctx)
 	go s.runFreeName(ctx)
 	go s.runTunnel(ctx)
+	go s.runBuildServerSweep(ctx)
 	go s.runHomeAddress(ctx)
 	s.recoverMigrations(ctx)
 	s.recoverMoves(ctx)

@@ -110,7 +110,7 @@ starts there ([ADR 0120](../adr/0120-build-servers.md)).
    it already stays until you move it. The server Servera itself runs on cannot be one. **Stop Using as
    Build Server** makes it an ordinary server again.
 3. In a service's **Settings → Source → Advanced**, turn on **Build on a build server**, which is there once
-   you have one. In `servera.ts` it is `build: { buildServer: true }`.
+   you have one or Hetzner is connected. In `servera.ts` it is `build: { buildServer: true }`.
 
 Good to know:
 
@@ -124,6 +124,45 @@ Good to know:
   deploys.
 
 A service that is not built, from an image or a function, runs the same with the setting on.
+
+### Temporary servers at Hetzner
+
+Without a build server of your own, or when all its places are taken, Servera can order one at Hetzner
+Cloud and delete it again ([ADR 0122](../adr/0122-temporary-build-servers.md)).
+
+1. In [Hetzner Console](https://console.hetzner.com/projects), make a project for this and in it, under
+   **Security → API tokens**, a token with **Read & Write**.
+2. An administrator pastes it in **Settings → Sources → Hetzner build servers**. Servera chooses the
+   cheapest server with 4 processors and 8 GB; choose another there. Its processor must be of the kind
+   your servers have.
+3. Say how much it may take: **Builds at once on a server** (2 at first; they share its processor and
+   memory) and **Most servers an hour** (2 at first).
+
+Good to know:
+
+- **It costs money at Hetzner.** Hetzner charges every started hour in full, so a build costs at least one
+  hour of the server you chose, also one that fails after a minute. Builds in the same hour use the same
+  server and cost nothing more. A few minutes before each hour ends, a server that is not building is
+  deleted; one that is in use stays for another hour.
+- **The limit is on what you pay for.** A server counts from its order until the hour it costs is over,
+  also when it is deleted sooner. Builds beyond the limit wait for a place, the oldest deployment first;
+  with no build server to wait for, the deployment fails and says so. Restarting Servera starts the count
+  again.
+- **More builds than fit take another server**, up to the limit. It is deleted as soon as it has nothing to
+  build and no build waits for it: only one stays for more.
+- **Your own build servers come first.** One is ordered when they have no place, and also while they are
+  off.
+- **The first build takes longer to begin.** The server has to start and install Servera's agent, and its
+  [build cache](#build-cache) is empty. The next ones in that hour start at once and find the cache.
+- **A cancelled deployment does not cancel the server.** It starts for the next build, which is usually the
+  newer push that cancelled the first.
+- **Your servers must be reachable**, as for [any server that joins](servers.md#adding-a-server): UDP 51820
+  between the two, and the dashboard's address. An installation that is private or behind a Cloudflare
+  Tunnel cannot order one; a build server of your own works there.
+- **Nothing is left behind.** The server is deleted whatever became of its builds, and Servera looks for
+  forgotten ones when it starts and every five minutes. While they cannot be deleted, it does not give up
+  the token either, unless you choose **Disconnect Anyway**. If Servera itself stays off, look in Hetzner
+  Console: they are called `servera-build-…`. Servera deletes only servers it ordered itself.
 
 ## Symlinks
 

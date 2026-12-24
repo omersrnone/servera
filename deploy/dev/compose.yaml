@@ -59,6 +59,7 @@ services:
       SERVERA_KEEP_DELETED: ${SERVERA_KEEP_DELETED:-}
       SERVERA_RAILWAY_API_URL: ${SERVERA_RAILWAY_API_URL:-}
       SERVERA_CLOUDFLARE_API: ${SERVERA_CLOUDFLARE_API:-https://api.cloudflare.com/client/v4}
+      SERVERA_HETZNER_API: ${SERVERA_HETZNER_API:-https://api.hetzner.cloud/v1}
       SERVERA_PUBLIC_IPS: ${SERVERA_PUBLIC_IPS:-}
       SERVERA_POSTGRES_IMAGE: ${SERVERA_POSTGRES_IMAGE:-servera/postgres:<major>-dev}
       SERVERA_FUNCTION_IMAGE: ${SERVERA_FUNCTION_IMAGE:-servera/function-<runtime>:dev}

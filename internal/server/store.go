@@ -417,6 +417,8 @@ type Node struct {
 	// BuildServer: services that ask for a build server are built on it (ADR 0120). It takes no new
 	// ones, so Schedulable is false.
 	BuildServer bool `json:"buildServer"`
+	// Temporary: a build server Servera ordered (ADR 0122). It is on the private network and in no list.
+	Temporary bool `json:"-"`
 }
 
 type Backup struct {
@@ -2545,12 +2547,12 @@ func (s *Store) DeploymentLogs(ctx context.Context, deploymentID uuid.UUID, afte
 
 // ---- nodes ----------------------------------------------------------------------------
 
-const nodeCols = `id,name,status,address,version,capacity,last_seen_at,created_at,mesh_index,wg_public_key,mesh_endpoint,schedulable,public,connect_host,build_server`
+const nodeCols = `id,name,status,address,version,capacity,last_seen_at,created_at,mesh_index,wg_public_key,mesh_endpoint,schedulable,public,connect_host,build_server,temporary`
 
 func scanNode(r pgx.Row) (Node, error) {
 	var n Node
 	err := r.Scan(&n.ID, &n.Name, &n.Status, &n.Address, &n.Version, &n.Capacity, &n.LastSeenAt, &n.CreatedAt,
-		&n.MeshIndex, &n.WGPublicKey, &n.MeshEndpoint, &n.Schedulable, &n.Public, &n.ConnectHost, &n.BuildServer)
+		&n.MeshIndex, &n.WGPublicKey, &n.MeshEndpoint, &n.Schedulable, &n.Public, &n.ConnectHost, &n.BuildServer, &n.Temporary)
 	return n, mapErr(err)
 }
 
@@ -2697,8 +2699,23 @@ func (s *Store) EnvironmentSubnets(ctx context.Context, envID uuid.UUID) (map[uu
 	return out, rows.Err()
 }
 
+// ListNodes are the installation's servers, without the temporary build servers (ADR 0122).
 func (s *Store) ListNodes(ctx context.Context) ([]Node, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+nodeCols+` FROM nodes ORDER BY created_at`)
+	return s.nodesWhere(ctx, `NOT temporary`)
+}
+
+// ListTemporaryNodes are the temporary build servers.
+func (s *Store) ListTemporaryNodes(ctx context.Context) ([]Node, error) {
+	return s.nodesWhere(ctx, `temporary`)
+}
+
+// ListMeshNodes is everything on the private network.
+func (s *Store) ListMeshNodes(ctx context.Context) ([]Node, error) {
+	return s.nodesWhere(ctx, `true`)
+}
+
+func (s *Store) nodesWhere(ctx context.Context, where string) ([]Node, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+nodeCols+` FROM nodes WHERE `+where+` ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -2707,6 +2724,11 @@ func (s *Store) ListNodes(ctx context.Context) ([]Node, error) {
 
 func (s *Store) CreateNode(ctx context.Context, name string, tokenHash []byte, public bool) (Node, error) {
 	return scanNode(s.db.QueryRow(ctx, `INSERT INTO nodes (id,name,token_hash,public) VALUES ($1,$2,$3,$4) RETURNING `+nodeCols, ids.New(), name, tokenHash, public))
+}
+
+// CreateTemporaryNode adds a temporary build server (ADR 0122), which takes no other work.
+func (s *Store) CreateTemporaryNode(ctx context.Context, id uuid.UUID, name string, tokenHash []byte) (Node, error) {
+	return scanNode(s.db.QueryRow(ctx, `INSERT INTO nodes (id,name,token_hash,schedulable,build_server,temporary) VALUES ($1,$2,$3,false,true,true) RETURNING `+nodeCols, id, name, tokenHash))
 }
 
 func (s *Store) NodeByToken(ctx context.Context, tokenHash []byte) (Node, error) {

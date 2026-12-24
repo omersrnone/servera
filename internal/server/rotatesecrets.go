@@ -454,6 +454,7 @@ func SecretsFromElsewhere(ctx context.Context, db *pgx.Conn) ([]string, error) {
 		{"the access to the storage that keeps your backups elsewhere", `SELECT 1 FROM settings WHERE key='` + settingBackupTarget + `'`},
 		{"the email server's password", `SELECT 1 FROM settings WHERE key='` + settingSMTP + `'`},
 		{"the Cloudflare token", `SELECT 1 FROM settings WHERE key='` + settingCloudflare + `'`},
+		{"the Hetzner token", `SELECT 1 FROM settings WHERE key='` + settingHetzner + `'`},
 		{"the Cloudflare Tunnel's own token, which is another one: a new tunnel has a new one. Stop Publishing… and Publish… again in Settings → Domains; if Servera was installed with --tunnel, delete the tunnel at Cloudflare, and Servera makes another", `SELECT 1 FROM settings WHERE key='` + settingTunnel + `'`},
 		{"the GitHub App's private key", `SELECT 1 FROM settings WHERE key='` + settingGitHubApp + `'`},
 		{"the tokens of Git servers", `SELECT 1 FROM git_connections`},

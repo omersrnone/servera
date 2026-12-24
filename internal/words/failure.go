@@ -94,6 +94,18 @@ var failures = []failureRule{
 	said(`^no build server has the processor of (\S+) \((\w+)\)`, func(m []string) Failure {
 		return Failure{Title: "No build server fits " + m[1], Detail: m[1] + " is " + m[2] + "."}
 	}),
+	said(`^the build servers at Hetzner are (\w+) and (\S+) is (\w+)`, func(m []string) Failure {
+		return Failure{Title: "The build servers at Hetzner do not fit " + m[2], Detail: "They are " + m[1] + " and " + m[2] + " is " + m[3] + "."}
+	}),
+	said(`^Servera ordered as many build servers within the hour`, always("No more build servers this hour", "Deploy again later, or raise the limit.")),
+	said(`^the build server at Hetzner has no disk space left`, always("The build server's disk is full", "Choose one with a larger disk.")),
+	said(`^the build server at Hetzner did not connect within (\d+) minutes: it has to reach (\S+)`, func(m []string) Failure {
+		return Failure{Title: "The build server did not connect", Detail: "It has to reach " + m[2] + "."}
+	}),
+	said(`^Servera has no public address here, and has to know`, always("No build server can be ordered here", "Servera has no public address.")),
+	said(`^Hetzner: ((?s:.*))$`, func(m []string) Failure {
+		return Failure{Title: "Hetzner gave no build server", Detail: why(m[1])}
+	}),
 	said(`^\S+ needs an update before it can build`, always("The build server needs an update first", "")),
 	said(`^(\S+) does not reach (\S+): ((?s:.*))$`, func(m []string) Failure {
 		return Failure{Title: m[1] + " does not reach " + m[2], Detail: full(m[3])}

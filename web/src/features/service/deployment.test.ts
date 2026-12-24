@@ -123,6 +123,12 @@ describe('why it failed', () => {
     expect(says('fsn1 does not reach hel1: the firewall of hel1 has to let in UDP 51820')).toEqual(['fsn1 does not reach hel1', 'The firewall of hel1 has to let in UDP 51820.', undefined])
     expect(says('copy the image from fsn1: the server it runs on is offline')).toEqual(['The image could not be copied from fsn1', 'The server it runs on is offline.', undefined])
     expect(says('the disk of fsn1 is full. Make room on it, then deploy again')).toEqual(['The disk of fsn1 is full', 'Make room on it, then deploy again.', 'servers'])
+    expect(says('the build servers at Hetzner are arm64 and hel1 is amd64: choose another type in Settings → Sources')).toEqual(['The build servers at Hetzner do not fit hel1', 'They are arm64 and hel1 is amd64.', 'sources'])
+    expect(says('Servera ordered as many build servers within the hour as it may (2): deploy again later, or raise that in Settings → Sources')).toEqual(['No more build servers this hour', 'Deploy again later, or raise the limit.', 'sources'])
+    expect(says('the build server at Hetzner has no disk space left: choose one with a larger disk in Settings → Sources, then deploy again')).toEqual(["The build server's disk is full", 'Choose one with a larger disk.', 'sources'])
+    expect(says('the build server at Hetzner did not connect within 15 minutes: it has to reach https://servera.example.com')).toEqual(['The build server did not connect', 'It has to reach https://servera.example.com.', undefined])
+    expect(says("Servera has no public address here, and has to know a server's address before it can join: make a server of your own a build server instead")).toEqual(['No build server can be ordered here', 'Servera has no public address.', 'ownServer'])
+    expect(says('Hetzner: server limit reached')).toEqual(['Hetzner gave no build server', 'Server limit reached.', 'sources'])
     expect(says('fsn1: the agent restarted')).toEqual(['fsn1 does not answer', undefined, undefined])
   })
 
@@ -360,7 +366,7 @@ test('what is over says how', () => {
   expect(waitsFor(deployment({ status: 'waiting', statusDetail: 'Waiting for CI' }))).toBe('')
   expect(waitsFor(deployment({ status: 'queued', statusDetail: 'Waiting for Postgres' }))).toBe('Waiting for Postgres')
   // It has no place on a build server yet, so nothing is built.
-  expect(['Waiting for a build server', 'Copying the image to hel1'].map((statusDetail) => wordOf(deployment({ status: 'building', statusDetail })).label)).toEqual(['Queued', 'Building'])
+  expect(['Waiting for a build server', 'Waiting for a build server at Hetzner to start', 'Copying the image to hel1'].map((statusDetail) => wordOf(deployment({ status: 'building', statusDetail })).label)).toEqual(['Queued', 'Queued', 'Building'])
   expect(waitsFor(deployment({ status: 'deploying', statusDetail: 'port 9999 is not accepting connections' }))).toBe('Port 9999 does not answer')
   expect(waitsFor(deployment({ status: 'deploying', statusDetail: 'health check /up returned 503' }))).toBe('/up answers 503')
   expect(waitsFor(deployment({ status: 'deploying', statusDetail: 'health check /: Get "http://srv-web-01a2-0:3000/": dial tcp 10.129.21.9:3000: connect: connection refused' }))).toBe('Port 3000 does not answer')

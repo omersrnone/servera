@@ -63,6 +63,9 @@ See [ADR 0016](../adr/0016-build-isolation.md); checked by `scripts/security-tes
   service runs on ([ADR 0120](../adr/0120-build-servers.md)).
 - A node takes an image from another one only under the name it was asked to fetch, so a build server that
   was taken over cannot replace another service's image ([ADR 0120](../adr/0120-build-servers.md)).
+- A temporary build server ([ADR 0122](../adr/0122-temporary-build-servers.md)) has a node token of its
+  own, which ends with it. Nobody can sign in to it, and builds on it cannot reach Hetzner's metadata
+  address, which would give them that token. It gets no routes, certificates or services.
 - Variables and frozen deployment environments are encrypted with AES-256-GCM, bound to their row id.
 - The installation's own secrets, the key of that encryption among them, can be replaced with one
   command on the server ([guide](../guides/disaster-recovery.md#replacing-the-secrets-of-the-installation),

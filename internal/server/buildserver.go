@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,7 +18,8 @@ import (
 )
 
 // Build servers (ADR 0120): a service that asks for one is built on a server an administrator made one,
-// and the image is copied to the server the service runs on.
+// or on one ordered at Hetzner (temporaryserver.go), and the image is copied to the server the service
+// runs on.
 
 // buildServerPoll is how often a build that waits for a build server looks again.
 var buildServerPoll = 3 * time.Second
@@ -27,17 +29,19 @@ type buildServers struct {
 	mu     sync.Mutex
 	builds map[uuid.UUID]map[uuid.UUID]time.Time // since when, by server and deployment
 	waits  map[uuid.UUID]buildWait               // by deployment
+	temporaryServers
 }
 
 type buildWait struct {
-	since   time.Time // when the deployment was made: the oldest is next
-	servers []uuid.UUID
+	since   time.Time   // when the deployment was made: the oldest is next
+	servers []uuid.UUID // that can build it, temporary ones that are starting among them
 }
 
 func (w buildWait) before(o buildWait) bool { return w.since.Before(o.since) }
 
 // take gives a deployment a place on the least busy of the servers that has one free which nobody older
-// waits for. Without one it waits, until it takes one or leaves.
+// waits for, and on a temporary one when none of one's own has. Without one it waits, until it takes one or
+// leaves.
 func (b *buildServers) take(dep Deployment, servers []uuid.UUID, places int) (uuid.UUID, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -46,14 +50,13 @@ func (b *buildServers) take(dep Deployment, servers []uuid.UUID, places int) (uu
 	var best uuid.UUID
 	found := false
 	for _, id := range servers {
-		busy := len(b.builds[id])
 		older := 0
 		for _, w := range b.waits {
 			if w.before(me) && slices.Contains(w.servers, id) {
 				older++
 			}
 		}
-		if busy+older < places && (!found || busy < len(b.builds[best])) {
+		if b.ready(id) && older < b.free(id, places) && (!found || b.rather(id, best)) {
 			best, found = id, true
 		}
 	}
@@ -126,6 +129,9 @@ func (d *deployer) build(ctx context.Context, dep Deployment, home uuid.UUID, bu
 	if err != nil {
 		if on != home && noRoom(err) {
 			d.logf(dep.ID, "build", "%s", err)
+			if builder.Temporary {
+				return res, errors.New("the build server at Hetzner has no disk space left: choose one with a larger disk in Settings → Sources, then deploy again")
+			}
 			err = fmt.Errorf("the disk of %s is full. Make room on it, then deploy again", builder.Name)
 		} else if on != home && cutOff(err) && ctx.Err() == nil {
 			err = fmt.Errorf("%s: %w", builder.Name, err)
@@ -141,7 +147,11 @@ func (d *deployer) build(ctx context.Context, dep Deployment, home uuid.UUID, bu
 	if on == home {
 		return res, nil
 	}
-	d.srv.builders.release(on, dep.ID)
+	if builder.Temporary {
+		defer d.srv.releaseBuildServer(on, dep.ID) // not before the copy: it may be deleted once nothing builds on it
+	} else {
+		d.srv.builders.release(on, dep.ID)
+	}
 	if err := d.srv.store.RecordImage(ctx, dep.ID, on, 0); err != nil {
 		return res, err
 	}
@@ -191,47 +201,72 @@ func (d *deployer) bringImage(ctx context.Context, dep Deployment, builder Node,
 // own server is (placeWaiting).
 func (d *deployer) buildServer(ctx context.Context, dep Deployment, home uuid.UUID) (Node, error) {
 	s := d.srv
+	defer s.dropSpares() // one may have been kept for it
 	defer s.builders.leave(dep.ID)
 	says := d.saysWhile(ctx, dep)
-	deadline := time.Now().Add(placementWait)
+	began, noted := time.Now(), ""
+	deadline := began.Add(placementWait)
 	for {
 		servers, away, why, err := s.buildServersFor(ctx, home, dep.Config.Build.Builder == model.BuilderStatic)
 		switch {
 		case err != nil:
 			return Node{}, err
-		case len(servers) == 0 && (!away || time.Now().After(deadline) && !bringsBack(dep)):
-			return Node{}, errors.New(why)
-		case len(servers) == 0:
-			s.builders.leave(dep.ID)
-			says(waitingForServer)
 		case s.held(): // the home is about to move: it waits on there
 			says(waitingForBuildServer)
 		default:
-			deadline = time.Now().Add(placementWait)
-			id, ok := s.builders.take(dep, servers, maxConcurrentBuilds)
-			if !ok {
-				says(waitingForBuildServer)
-				break
+			if len(servers) > 0 {
+				deadline = time.Now().Add(placementWait)
 			}
-			n, err := s.store.GetNode(ctx, id)
-			if err == nil {
-				if building, dbErr := s.store.StartBuild(ctx, dep.ID); dbErr != nil {
-					err = dbErr
-				} else if !building {
-					err = errOver // deleted or cancelled while it waited
+			if id, ok := s.builders.take(dep, servers, maxConcurrentBuilds); ok {
+				n, err := d.beginOn(ctx, dep, id)
+				if errors.Is(err, ErrNotFound) {
+					continue // removed just now
 				}
+				return n, err
 			}
+			starting, problem, err := s.orderFor(ctx, dep, home, servers, began)
 			if err != nil {
-				s.builders.release(id, dep.ID)
 				return Node{}, err
 			}
-			d.logf(dep.ID, "build", "Building on %s", n.Name)
-			return n, nil
+			switch {
+			case starting:
+				says(waitingForHetzner)
+			case len(servers) > 0:
+				says(waitingForBuildServer)
+			case away && (time.Now().Before(deadline) || bringsBack(dep)):
+				s.builders.leave(dep.ID)
+				says(waitingForServer)
+			default:
+				return Node{}, errors.New(cmp.Or(problem, why))
+			}
+			if problem != "" && problem != noted {
+				noted = problem
+				d.logf(dep.ID, "build", "%s", problem)
+			}
 		}
 		if err := d.pauseBuild(ctx, dep); err != nil {
 			return Node{}, err
 		}
 	}
+}
+
+// beginOn starts a build's clock on the server it has a place on. On an error the place is given back:
+// ErrNotFound when the server is gone.
+func (d *deployer) beginOn(ctx context.Context, dep Deployment, server uuid.UUID) (Node, error) {
+	n, err := d.srv.store.GetNode(ctx, server)
+	if err == nil {
+		if building, dbErr := d.srv.store.StartBuild(ctx, dep.ID); dbErr != nil {
+			err = dbErr
+		} else if !building {
+			err = errOver // deleted or cancelled while it waited
+		}
+	}
+	if err != nil {
+		d.srv.releaseBuildServer(server, dep.ID)
+		return Node{}, err
+	}
+	d.logf(dep.ID, "build", "Building on %s", n.Name)
+	return n, nil
 }
 
 // saysWhile returns what says on a deployment, and in its log, what it is doing meanwhile; "" ends it.
@@ -263,7 +298,8 @@ func (d *deployer) pauseBuild(ctx context.Context, dep Deployment) error {
 	return nil
 }
 
-// buildServersFor are the build servers that can build for home now. Without one, why says what is wrong,
+// buildServersFor are the build servers that can build for home now, with the temporary ones that are still
+// starting. Without one, why says what is wrong,
 // and away whether waiting may mend it.
 func (s *Server) buildServersFor(ctx context.Context, home uuid.UUID, static bool) (servers []uuid.UUID, away bool, why string, err error) {
 	nodes, err := s.store.ListNodes(ctx)
@@ -277,6 +313,13 @@ func (s *Server) buildServersFor(ctx context.Context, home uuid.UUID, static boo
 	to := nodes[i]
 	if to.BuildServer { // the service is still on it: nothing to copy
 		return []uuid.UUID{home}, false, "", nil
+	}
+	for _, t := range s.builders.usable() {
+		if !t.ready && archFits(t.settings.Arch, to) {
+			servers = append(servers, t.id)
+		} else if n, err := s.store.GetNode(ctx, t.id); t.ready && err == nil {
+			nodes = append(nodes, n)
+		}
 	}
 	others := false // of another processor
 	for _, n := range nodes {
@@ -302,7 +345,7 @@ func (s *Server) buildServersFor(ctx context.Context, home uuid.UUID, static boo
 	case !s.hub.Online(home):
 		return nil, true, "server offline: " + to.Name + ", the server this service runs on, is offline", nil
 	case (len(servers) > 0 || away || why != "") && !s.hub.hasFeature(home, protocol.FeatureImageNames):
-		return nil, false, "this server's agent is older than build servers: update Servera on it (Settings → Updates → Update Servers), then deploy again", nil
+		return nil, false, olderThanBuildServers, nil
 	case len(servers) > 0:
 		return servers, false, "", nil
 	case why != "":
@@ -311,10 +354,12 @@ func (s *Server) buildServersFor(ctx context.Context, home uuid.UUID, static boo
 	case others:
 		why = fmt.Sprintf("no build server has the processor of %s (%s): turn off Build on a build server, or add one that has it", to.Name, nodeArch(to))
 	default:
-		why = "there is no build server: turn off Build on a build server, or make a server one in Servers"
+		why = "there is no build server: turn off Build on a build server, make a server one in Servers, or connect Hetzner in Settings → Sources"
 	}
 	return nil, away, why, nil
 }
+
+const olderThanBuildServers = "this server's agent is older than build servers: update Servera on it (Settings → Updates → Update Servers), then deploy again"
 
 // cannotBuild says why a server cannot be made a build server, or "" when it can.
 func (s *Server) cannotBuild(ctx context.Context, n Node, nodes []Node) string {

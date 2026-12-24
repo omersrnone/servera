@@ -238,7 +238,7 @@ function useWorld(projectId: string | undefined, environmentId: string | undefin
       passkeys,
       projects: projects.data ?? [],
       servers: (admin && servers.data) || [],
-      buildServer: servers.data?.some((n) => n.buildServer),
+      buildServer: me.data?.temporaryBuildServers || servers.data?.some((n) => n.buildServer),
       workspaces,
       workspaceId: current?.id,
       theme: preference,

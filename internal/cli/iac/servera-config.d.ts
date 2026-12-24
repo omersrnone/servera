@@ -59,7 +59,8 @@ declare module "servera/config" {
     spaFallback?: boolean;
     /**
      * Build a repository or an upload on a build server instead of the server it runs on (default
-     * false). Fails when there is none. Nothing changes for what is not built.
+     * false): one of your own, or a temporary one at Hetzner. Fails when there is neither. Nothing
+     * changes for what is not built.
      */
     buildServer?: boolean;
   }

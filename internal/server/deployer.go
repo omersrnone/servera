@@ -111,11 +111,12 @@ const (
 	waitingFor            = "Waiting for "
 	waitingForServer      = waitingFor + "a server to come online"
 	waitingForBuildServer = waitingFor + "a build server" // its places are taken (ADR 0120)
+	waitingForHetzner     = waitingFor + "a build server at Hetzner to start"
 )
 
 // waitsForServers is what a deployment says while it is in the middle of nothing: a restart of Servera
 // breaks nothing off.
-var waitsForServers = []string{waitingForServer, waitingForBuildServer}
+var waitsForServers = []string{waitingForServer, waitingForBuildServer, waitingForHetzner}
 
 // sayWhyQueued tells what queued deployments wait for: the builds under way, when there are as many as
 // may be. One that builds nothing waits for none of them, and with room for one more nothing has to be said.
@@ -595,7 +596,7 @@ func (d *deployer) process(parent context.Context, dep Deployment, slot *buildSl
 	}
 	defer func() {
 		if builder != nil {
-			d.srv.builders.release(builder.ID, dep.ID)
+			d.srv.releaseBuildServer(builder.ID, dep.ID)
 		}
 	}()
 	if dep.buildsElsewhere() && dep.Source.ReuseOf == "" && !takeBuilder() {

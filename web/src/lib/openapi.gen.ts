@@ -3665,6 +3665,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/hetzner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The Hetzner Cloud project temporary build servers are ordered in, and the server types to choose from. */
+        get: operations["getHetzner"];
+        /** @description Connects a Hetzner Cloud project, or changes which server builds run on. Saved after checking that the token may write. 409 when the token is replaced while a build server is in use. */
+        put: operations["putHetzner"];
+        post?: never;
+        /** @description Disconnects Hetzner, after deleting its build servers. 409 while one is in use, and when they cannot be deleted, unless forced. */
+        delete: operations["deleteHetzner"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/notifications": {
         parameters: {
             query?: never;
@@ -6699,6 +6718,29 @@ export interface components {
             code?: string;
             error: string;
         };
+        HetznerLocation: {
+            name: string;
+            priceHourly: string;
+        };
+        HetznerServerType: {
+            /** @enum {string} */
+            arch: "amd64" | "arm64";
+            cores: number;
+            diskGB: number;
+            locations: components["schemas"]["HetznerLocation"][];
+            /** Format: double */
+            memoryGB: number;
+            name: string;
+        };
+        HetznerStatus: {
+            buildsPerServer: number;
+            connected: boolean;
+            error?: string;
+            location: string;
+            maxServers: number;
+            serverType: string;
+            serverTypes: components["schemas"]["HetznerServerType"][];
+        };
         HomeAddress: {
             problem?: string;
             /** @enum {string} */
@@ -7079,6 +7121,7 @@ export interface components {
             /** @enum {string} */
             door: "none" | "address" | "cloudflare";
             invitations: components["schemas"]["MyInvitation"][];
+            temporaryBuildServers: boolean;
             user: components["schemas"]["User"];
             workspaces: components["schemas"]["Workspace"][];
         };
@@ -8206,6 +8249,17 @@ export interface components {
             /** @enum {string} */
             runtime?: "bun" | "node" | "python" | "deno" | "go" | "php" | "";
             runtimeVersion?: string;
+        };
+        PutHetznerRequest: {
+            /** @description How many builds one server does at once, 1 to 20; 2 at first. When all servers are full, another is ordered. */
+            buildsPerServer?: number;
+            location?: string;
+            /** @description How many servers may be paid for in the same hour, 1 to 20; 2 at first. Builds beyond it wait. */
+            maxServers?: number;
+            /** @description Left out with a new connection, a type that suits this installation is chosen. */
+            serverType?: string;
+            /** @description A read and write API token of a Hetzner Cloud project. Left out, the stored one stays. */
+            token?: string;
         };
         PutPoolingRequest: {
             enabled: boolean;
@@ -18874,6 +18928,95 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DomainsState"];
                 };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getHetzner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HetznerStatus"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    putHetzner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutHetznerRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HetznerStatus"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deleteHetzner: {
+        parameters: {
+            query?: {
+                /** @description Disconnect although build servers may be left at Hetzner. They cost money until someone deletes them there; their names begin with servera-build-. */
+                force?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: {
                 headers: {

@@ -85,6 +85,7 @@ export const INSTALLATION: Partial<Record<SettingsPane, [Entry, ...Entry[]]>> = 
   ],
   sources: [
     e('Sources', 'git repositories images'),
+    e('Hetzner build servers', 'temporary builder cloud remote build api token'),
     e('GitHub', 'github app organization repositories'),
     e('Git servers', 'gitlab gitea forgejo bitbucket'),
     e('Container registries', 'docker hub ghcr registry private images credentials'),

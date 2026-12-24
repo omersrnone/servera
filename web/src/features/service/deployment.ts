@@ -161,6 +161,7 @@ const PORT = settings('Change Port', 'networking')
 /** The one press that sends requests where the service listens. */
 export const portFix = (port: number) => ({ label: `Use Port ${port}`, port })
 const OWN_SERVER: Fix = { label: 'Build on Its Own Server', ownServer: true }
+const HETZNER: Fix = { label: 'Sources', pane: 'sources' }
 const CHECK = settings('Change Health Check', 'deploy', 'deploy.healthcheckPath')
 const MEMORY = settings('Raise Memory', 'scale')
 const VARIABLES: Fix = { label: 'Edit Variables', tab: 'variables' }
@@ -192,6 +193,12 @@ const rules: Rule[] = [
   [/^there is no build server/, () => ({ title: 'There is no build server', fix: OWN_SERVER })],
   [/^no build server is online/, () => ({ title: 'No build server is online', detail: 'Deploy again when one is back.', fix: settings('Build Settings', 'source', 'build.buildServer') })],
   [/^no build server has the processor of (\S+) \((\w+)\)/, ([, server, arch]) => ({ title: `No build server fits ${server}`, detail: `${server} is ${arch}.`, fix: OWN_SERVER })],
+  [/^the build servers at Hetzner are (\w+) and (\S+) is (\w+)/, ([, theirs, server, arch]) => ({ title: `The build servers at Hetzner do not fit ${server}`, detail: `They are ${theirs} and ${server} is ${arch}.`, fix: HETZNER })],
+  [/^Servera ordered as many build servers within the hour/, () => ({ title: 'No more build servers this hour', detail: 'Deploy again later, or raise the limit.', fix: HETZNER })],
+  [/^the build server at Hetzner has no disk space left/, () => ({ title: "The build server's disk is full", detail: 'Choose one with a larger disk.', fix: HETZNER })],
+  [/^the build server at Hetzner did not connect within \d+ minutes: it has to reach (\S+)/, ([, url]) => ({ title: 'The build server did not connect', detail: `It has to reach ${url}.` })],
+  [/^Servera has no public address here, and has to know/, () => ({ title: 'No build server can be ordered here', detail: 'Servera has no public address.', fix: OWN_SERVER })],
+  [/^Hetzner: ([\s\S]*)$/, ([, why]) => ({ title: 'Hetzner gave no build server', detail: sentence(why), fix: HETZNER })],
   [/^\S+ needs an update before it can build/, () => ({ title: 'The build server needs an update first', fix: { label: 'Updates', pane: 'updates' } })],
   [/^(\S+) does not reach (\S+): ([\s\S]*)$/, ([, from, to, why]) => ({ title: `${from} does not reach ${to}`, detail: sentence(why) })],
   [/^copy the image from (\S+): ([\s\S]*)$/, ([, server, why]) => ({ title: `The image could not be copied from ${server}`, detail: sentence(why) })],

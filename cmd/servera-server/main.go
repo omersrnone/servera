@@ -125,6 +125,7 @@ func run(log *slog.Logger) error {
 		UpdateCheck:              updateCheck(),
 		ReleasesURL:              env.String("SERVERA_RELEASES_URL", "https://api.github.com/repos/servera-build/servera/releases?per_page=30"),
 		CloudflareAPI:            env.String("SERVERA_CLOUDFLARE_API", "https://api.cloudflare.com/client/v4"),
+		HetznerAPI:               env.String("SERVERA_HETZNER_API", "https://api.hetzner.cloud/v1"),
 		Tunnel:                   env.String("SERVERA_TUNNEL", ""),
 		Door:                     env.String("SERVERA_DOOR", ""),
 		TunnelImage:              env.String("SERVERA_TUNNEL_IMAGE", "cloudflare/cloudflared:2025.11.1"),

@@ -18,7 +18,7 @@ import { useDialog } from '@/lib/dialog'
 import { bytes, pluralize, stopwatch } from '@/lib/format'
 import { useFlash } from '@/lib/motion'
 import { isTypingTarget, overlayOpen } from '@/lib/platform'
-import { keys } from '@/lib/queries'
+import { keys, meQuery } from '@/lib/queries'
 import { toneBg } from '@/lib/status'
 import type { ClusterNode, NodeContents, SourceConfig } from '@/lib/types'
 import { useFailure } from '@/lib/useFailure'
@@ -207,6 +207,7 @@ function Wrong({
   const navigate = useNavigate()
   const qc = useQueryClient()
   const take = useMutation({ mutationFn: () => api.updateNode(n.id, { schedulable: true }), onSuccess: () => void qc.invalidateQueries({ queryKey: keys.nodes }) })
+  const ordered = useQuery(meQuery).data?.temporaryBuildServers
   const paused = n.online && !n.schedulable && !n.buildServer && !leaving
   if (!away && found.length === 0 && !paused) return null
   const mend = (t: Trouble): ReactNode => {
@@ -233,7 +234,7 @@ function Wrong({
   return (
     <Group>
       {away && (
-        <Row whole lead={<Dot tone="danger" />} title={now.word} note={meanwhile(n, contents, canMove, servers)}>
+        <Row whole lead={<Dot tone="danger" />} title={now.word} note={meanwhile(n, contents, canMove, servers, ordered)}>
           {/* What can move leaves a server with a public address by itself. */}
           {canMove && behindRouter(n) && !!contents?.services.length && (
             <Button size="sm" onClick={onMove}>

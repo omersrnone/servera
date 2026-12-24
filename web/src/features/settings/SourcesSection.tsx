@@ -4,7 +4,7 @@ import { DisconnectIcon, LeaveIcon } from '@/components/ui/acts'
 import { useEffect, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { SourceLogo } from '@/components/SourceLogo'
-import { ActionRow, EmptyRow, Group, Row, ShowMore } from '@/components/Pane'
+import { ActionRow, EmptyRow, Group, Groups, Row, ShowMore } from '@/components/Pane'
 import { Unread } from '@/components/Unread'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -21,6 +21,7 @@ import { registryName, serverAddress, sourcesOf, type Source } from '@/lib/sourc
 import type { GitConnection, GitHubStatus, RegistryCredential } from '@/lib/types'
 import { useFailure } from '@/lib/useFailure'
 import { useWorkspace } from '@/lib/workspace'
+import { HetznerRow } from './HetznerSection'
 import { NameLine } from './NameLine'
 import { AddSource } from './sources/AddSource'
 import { newAccount, rememberAccounts } from './sources/github'
@@ -119,7 +120,7 @@ export function SourcesSection() {
   const canAdd = isAdmin || managesImages
 
   return (
-    <>
+    <Groups>
       <Group>
         {shown.map((s) => (
           <div key={s.id} style={{ viewTransitionName: `source-${s.id}` }} className={cn(fresh === s.id && 'animate-row-fresh')}>
@@ -150,6 +151,11 @@ export function SourcesSection() {
           list.length + failed.length === 0 && <EmptyRow>Only public images</EmptyRow>
         )}
       </Group>
+      {isAdmin && (
+        <Group title="Builds">
+          <HetznerRow />
+        </Group>
+      )}
 
       <AddSource
         key={`add-${adding.n}`}
@@ -192,7 +198,7 @@ export function SourcesSection() {
         />
       )}
       <RemoveDialog asking={asking} accounts={github.data?.installations?.map((i) => i.account) ?? []} loading={remove.isPending} onCancel={() => setAsking(null)} onConfirm={() => asking && remove.mutate(asking)} />
-    </>
+    </Groups>
   )
 }
 

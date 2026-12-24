@@ -98,7 +98,7 @@ import type {
   GitHubManifest,
   GitHubRepo,
   GitHubStatus,
-  BucketInfo, VersionInfo, UpgradeInfo, UpdateWindow, Stack, CloudflareStatus, CloudflarePlan, PublishState, StandbyStatus,
+  BucketInfo, VersionInfo, UpgradeInfo, UpdateWindow, Stack, CloudflareStatus, HetznerStatus, CloudflarePlan, PublishState, StandbyStatus,
   DomainsState, DomainCheck } from './types'
 import { saved, saving } from './saving'
 
@@ -581,6 +581,9 @@ export const api = {
   saveCloudflare: (token: string) =>
     request<CloudflareStatus>('PUT', '/settings/cloudflare', { body: { token } satisfies Schemas['CloudflareSettings'] }),
   disconnectCloudflare: () => request<void>('DELETE', '/settings/cloudflare'),
+  hetzner: () => request<HetznerStatus>('GET', '/settings/hetzner'),
+  saveHetzner: (body: Schemas['PutHetznerRequest']) => request<HetznerStatus>('PUT', '/settings/hetzner', { body }),
+  disconnectHetzner: (force: boolean) => request<void>('DELETE', `/settings/hetzner${force ? '?force=true' : ''}`),
   domainCloudflarePlan: (domainId: string) => request<CloudflarePlan>('GET', `/domains/${domainId}/cloudflare`),
   applyDomainCloudflare: (domainId: string, hash: string) =>
     request<Domain>('POST', `/domains/${domainId}/cloudflare`, { body: { hash } satisfies Schemas['ApplyDomainCloudflareRequest'] }),

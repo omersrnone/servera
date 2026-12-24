@@ -15,6 +15,14 @@ How to write an entry:
 
 ## Unreleased
 
+### Added
+
+- **Temporary build servers at Hetzner.** Without a build server of your own, or when its places are
+  taken, Servera can order one at Hetzner Cloud for the builds that wait, and delete it again. An
+  administrator connects Hetzner in Settings → Sources, and says how many builds a server does at once and
+  how many servers may be paid for in an hour: 2 at first
+  ([guide](docs/guides/builds.md#temporary-servers-at-hetzner)).
+
 ## v0.1.0-rc.50 (2026-12-24)
 
 ### Security

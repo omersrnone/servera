@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -154,6 +155,7 @@ type agentConn struct {
 	features  []string
 	witness   bool            // it only votes (ADR 0033)
 	boot      string          // the agent process (protocol.Hello.Boot)
+	temporary bool            // a temporary build server (ADR 0122)
 	knows     map[string]bool // the finite jobs it had when it connected (protocol.Hello.Jobs); nil: it does not say
 	conn      *wire.Conn
 	mu        sync.Mutex
@@ -515,7 +517,7 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ac := &agentConn{nodeID: node.ID, connected: time.Now(), features: hello.Features, witness: hello.Witness, boot: hello.Boot, conn: conn, pending: map[string]*pendingRequest{}}
+	ac := &agentConn{nodeID: node.ID, temporary: node.Temporary, connected: time.Now(), features: hello.Features, witness: hello.Witness, boot: hello.Boot, conn: conn, pending: map[string]*pendingRequest{}}
 	if slices.Contains(hello.Features, protocol.FeatureJobs) {
 		ac.knows = map[string]bool{}
 		for _, id := range hello.Jobs {
@@ -674,13 +676,16 @@ func (h *Hub) Online(nodeID uuid.UUID) bool {
 	return ok
 }
 
-// OnlineNodes returns the ids of nodes with a live agent.
+// OnlineNodes returns the ids of nodes with a live agent, without the temporary build servers
+// (ADR 0122): nothing is placed on those, measured there or asked of them but their build.
 func (h *Hub) OnlineNodes() []uuid.UUID {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	out := make([]uuid.UUID, 0, len(h.agents))
-	for id := range h.agents {
-		out = append(out, id)
+	for id, ac := range h.agents {
+		if !ac.temporary {
+			out = append(out, id)
+		}
 	}
 	return out
 }
@@ -924,7 +929,9 @@ func (h *Hub) serves(serviceID, envID uuid.UUID) bool {
 // shared cluster snapshot once.
 func (h *Hub) PushAll(ctx context.Context) {
 	h.srv.kickTunnel() // a domain may have come or gone (ADR 0086)
-	nodes := h.OnlineNodes()
+	h.mu.RLock()
+	nodes := slices.Collect(maps.Keys(h.agents))
+	h.mu.RUnlock()
 	if len(nodes) == 0 {
 		return
 	}

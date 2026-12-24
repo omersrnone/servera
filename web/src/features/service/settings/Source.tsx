@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Package } from 'lucide-react'
 import { DisconnectIcon, LeaveIcon } from '@/components/ui/acts'
 import { useId, useState } from 'react'
@@ -10,7 +10,7 @@ import { FieldButton } from '@/components/ui/FieldButton'
 import { MenuItem, MenuSeparator } from '@/components/ui/Menu'
 import { errorMessage } from '@/lib/api'
 import { GIT_PROVIDER_NAMES, repoLabel, repoName, repoProvider } from '@/lib/github'
-import { useNodes } from '@/lib/queries'
+import { meQuery, useNodes } from '@/lib/queries'
 import type { Builder, ServiceConfig } from '@/lib/types'
 import { githubReposQuery, useWorkspace } from '@/lib/workspace'
 import { checkInside, checkStaticDir } from './checks'
@@ -178,6 +178,7 @@ const BUILDERS: Array<Option<Builder | 'automatic'>> = [
 function BuildRows() {
   const { config } = useSettings()
   const nodes = useNodes(30_000)
+  const me = useQuery(meQuery)
   const save = useSave()
   const builder = config.build.builder || 'automatic'
   return (
@@ -199,7 +200,7 @@ function BuildRows() {
       )}
       {builder === 'dockerfile' && <TextRow path="build.dockerfilePath" hint="From the root directory." placeholder="Dockerfile" check={checkInside} mono />}
       {(builder === 'automatic' || builder === 'railpack') && <TextRow path="build.buildCommand" hint="Used in place of the command Railpack finds." placeholder="Automatic" mono long />}
-      {(isOn(config, 'build.buildServer') || nodes.data?.some((n) => n.buildServer)) && <SwitchRow path="build.buildServer" hint="Its image is then copied to the server it runs on." />}
+      {(isOn(config, 'build.buildServer') || me.data?.temporaryBuildServers || nodes.data?.some((n) => n.buildServer)) && <SwitchRow path="build.buildServer" hint="Its image is then copied to the server it runs on." />}
     </>
   )
 }
