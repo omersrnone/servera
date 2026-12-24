@@ -123,7 +123,7 @@ func TestMoveScriptTriesAgain(t *testing.T) {
 func TestMoveScriptEndsItsSwitch(t *testing.T) {
 	t.Parallel()
 	for lines, told := range map[string]string{
-		"why='web does not stop'\nexit 1\n":                          "web does not stop",
+		"why='web does not stop'\nexit 1\n":                           "web does not stop",
 		"begin svm_x db\nprintf 'full disk' | send\nend $?\nfinish\n": "could not copy db (the disk is full",
 		"begin svm_x db\nprintf 'a dump' | send\nend $?\nfinish\n":    "",
 	} {
