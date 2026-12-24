@@ -19,14 +19,15 @@ import (
 
 // The switch of a move from Dokploy (ADR 0125). It is the cutover of a move from Railway, but the data is
 // read by a command that a person runs on Dokploy's server. Nothing stops there before that command runs:
-// it fetches its script, Servera then stops the apps through Dokploy's API, and the script waits for that
-// before it reads anything.
+// its script says that it does, Servera then stops the apps through Dokploy's API, and the script waits for
+// that before it reads anything.
 
 // moveSwitch is a switch that waits for its command or copies with it. moveSends.mu guards it.
 type moveSwitch struct {
 	halt  []string // the script's lines that see to it that the apps stopped
 	send  *moveSend
-	ran   bool      // the script was fetched
+	token []byte    // hash of the one that its script asks with
+	ran   bool      // the script runs
 	ready bool      // the apps were stopped: the script may read
 	seen  time.Time // when something last came from the script
 	ended error     // why it goes no further
@@ -34,43 +35,26 @@ type moveSwitch struct {
 
 var errMoveCancelled = errors.New("it was cancelled")
 
-// copied lists what a move copies in an environment: each database, and each volume by its path.
-func (e *MigrationEnv) copied(source string) []MigrationCopy {
-	var out []MigrationCopy
-	for _, ms := range e.Services {
-		if source == sourceDokploy && ms.Container == "" {
-			continue
-		}
-		if ms.Engine != "" {
-			out = append(out, MigrationCopy{ServiceID: ms.ServiceID})
-		}
-		for _, at := range ms.Volumes {
-			out = append(out, MigrationCopy{ServiceID: ms.ServiceID, Path: at})
+// endSends ends the commands that were made for an environment, with what they still send, and the switch
+// that waits for one. A command left over would write over what is written here after the switch.
+func (s *Server) endSends(project, env uuid.UUID, why string) {
+	for _, it := range s.sends.drop(project, env) {
+		if it.receiving() {
+			it.fail(s, why)
 		}
 	}
-	return out
-}
-
-// allCopied says whether each of them was copied, and the last time it was tried.
-func (e *MigrationEnv) allCopied(source string) bool {
-	return !slices.ContainsFunc(e.copied(source), func(want MigrationCopy) bool {
-		return !slices.ContainsFunc(e.Copies, func(c MigrationCopy) bool {
-			return c.ServiceID == want.ServiceID && c.Path == want.Path && c.State == "done"
-		})
-	})
-}
-
-// drop ends the commands that were made for an environment, and the switch that waits for one. A command
-// left over would write over what is written here after the switch.
-func (m *moveSends) drop(env uuid.UUID) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.list = slices.DeleteFunc(m.list, func(c *moveSend) bool { return c.env == env })
-	delete(m.switches, env)
+	s.sends.mu.Lock()
+	delete(s.sends.switches, env)
+	s.sends.mu.Unlock()
+	if _, err := s.store.UpdateMigration(context.Background(), project, func(m *Migration) error {
+		m.env(env).Command = nil
+		return nil
+	}); err != nil {
+		s.log.Warn("migration: end the command", "err", err)
+	}
 }
 
 func (m *moveSends) begin(env uuid.UUID, halt []string) {
-	m.drop(env)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.switches == nil {
@@ -106,7 +90,7 @@ func (m *moveSends) waiting(env uuid.UUID) *moveSwitch {
 // switchOf finds the switch whose command has this token.
 func (m *moveSends) switchOf(token string) (uuid.UUID, *moveSwitch) {
 	for env, sw := range m.switches {
-		if sw.ran && isToken(token, sw.send.token) {
+		if isToken(token, sw.token) {
 			return env, sw
 		}
 	}
@@ -119,7 +103,8 @@ func (s *Server) moveSwitchReady(w http.ResponseWriter, r *http.Request) {
 	_, sw := s.sends.switchOf(bearer(r))
 	code := http.StatusGone
 	if sw != nil && sw.ended == nil {
-		sw.seen = time.Now()
+		// From here on the script is not given out any more. It may be until then: sudo may have refused to run it.
+		sw.ran, sw.send.begun, sw.seen = true, true, time.Now()
 		if code = http.StatusAccepted; sw.ready {
 			code = http.StatusNoContent
 		}
@@ -190,7 +175,7 @@ func (j *cutoverJob) awaitCopies(ctx context.Context) error {
 		for _, it := range sw.send.items {
 			it.mu.Lock()
 			err := it.err
-			arrived, placed = arrived && it.ended, placed && it.finished
+			arrived, placed = arrived && it.ended.Load(), placed && it.finished
 			it.mu.Unlock()
 			if err != nil {
 				return false, fmt.Errorf("could not copy %s (%w)", it.name(), err)

@@ -50,7 +50,14 @@ type MigrationEnv struct {
 	EnvironmentID uuid.UUID          `json:"environmentId"`
 	Services      []MigrationService `json:"services" nullable:"false"`
 	Copies        []MigrationCopy    `json:"copies" nullable:"false"`
+	Command       *MoveCommand       `json:"command,omitempty" description:"The command that copies the data from Dokploy, while more is waited for."`
 	Cutover       *Cutover           `json:"cutover,omitempty"`
+}
+
+// MoveCommand is a command that was made for Dokploy's server (ADR 0123) and has not sent all it is to send.
+type MoveCommand struct {
+	MadeAt    time.Time `json:"madeAt"`
+	ExpiresAt time.Time `json:"expiresAt" description:"Until when it is waited for: an hour after it was made, or after something of it last began or ended."`
 }
 
 // MigrationService is a service of the source in that environment and its Servera service.
@@ -76,6 +83,7 @@ type MigrationCopy struct {
 	FinishedAt *time.Time             `json:"finishedAt,omitempty"`
 	Error      string                 `json:"error,omitempty"`
 	Counts     []protocol.ImportCount `json:"counts"`
+	Warnings   []string               `json:"warnings,omitempty" description:"What the copy from Dokploy left out, or may not have whole."`
 }
 
 // Cutover is the switch of one environment: pause the apps it comes from, copy the data a last time,

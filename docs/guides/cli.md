@@ -161,6 +161,10 @@ servera add -d postgres --server mac-studio   # on that server from the start (s
 servera service source connect --repo owner/repo   # (re)connect a source
 servera templates                        # what -t and -d can add
 servera templates search redis
+servera templates save Shop              # the project as a template (asks first; see Save a project as a template)
+servera add -t Shop                      # a saved template; asks for what it was saved without
+servera add -t Shop -v STRIPE_API_KEY=…  # the same in a script
+servera templates delete Shop
 
 servera domain                           # generate <service>-<project>.<base domain> (see Domains)
 servera domain shop.example.com -p 3000  # custom domain routed to port 3000

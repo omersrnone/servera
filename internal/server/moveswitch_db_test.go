@@ -111,14 +111,23 @@ func (f *switchFixture) start(t *testing.T, body string) {
 	}
 }
 
+// fetch gets a command's script, and the token that it asks with whether it may read.
+func (f *switchFixture) fetch(t *testing.T, command string) (token, script string) {
+	t.Helper()
+	_, script = f.send(command, http.MethodGet, "/script", "")
+	_, rest, ok := strings.Cut(script, "\nswitching ")
+	if !ok {
+		t.Fatalf("script: %s", script)
+	}
+	token, _, _ = strings.Cut(rest, "\n")
+	return token, script
+}
+
 // run fetches the script, and waits as it does until it may read.
 func (f *switchFixture) run(t *testing.T) (token, script string) {
 	t.Helper()
-	token = f.command(t)
-	code, script := f.send(token, http.MethodGet, "/script", "")
-	if code != http.StatusOK {
-		t.Fatalf("script: %d %s", code, script)
-	}
+	token, script = f.fetch(t, f.command(t))
+	code := 0
 	for range 200 {
 		if code, _ = f.send(token, http.MethodGet, "/switch", ""); code != http.StatusAccepted {
 			break
@@ -163,10 +172,22 @@ func TestDokploySwitch(t *testing.T) {
 		t.Errorf("without data that never came: %d %s", code, body)
 	}
 	f.start(t, `{"pause":true,"token":"key"}`)
-	if code, _ := f.send(leftover, http.MethodGet, "/script", ""); code != http.StatusGone {
-		t.Errorf("a command from before the switch still works: %d", code)
+	if _, body := f.send(leftover, http.MethodGet, "/script", ""); !strings.Contains(body, moveRefused) {
+		t.Errorf("a command from before the switch still works: %s", body)
 	}
-	f.command(t) // one that was lost
+	// One whose script was fetched and not run, as when sudo refuses: nothing stops, and it can be run again.
+	lost := f.command(t)
+	old, _ := f.fetch(t, lost)
+	f.fetch(t, lost)
+	if code, _ := f.send(old, http.MethodGet, "/switch", ""); code != http.StatusGone {
+		t.Errorf("a script that was fetched before goes on: %d", code)
+	}
+	again, _ := f.fetch(t, lost)
+	f.command(t)
+	if code, _ := f.send(again, http.MethodGet, "/switch", ""); code != http.StatusGone {
+		t.Errorf("the script of a command that another took the place of goes on: %d", code)
+	}
+	time.Sleep(2 * moveSwitchLook)
 	if did := f.did(); len(did) > 0 {
 		t.Errorf("%v before the command ran", did)
 	}
@@ -250,11 +271,15 @@ func TestDokploySwitchFails(t *testing.T) {
 	if code, _ := f.send(vol, http.MethodPut, "/data/00000", "x"); code != http.StatusGone {
 		t.Errorf("more is taken in after the switch failed: %d", code)
 	}
+	if m, err := f.store.ProjectMigration(t.Context(), f.project.ID); err != nil || m.env(f.env.ID).Command != nil {
+		t.Errorf("its command is still waited for: %v", err)
+	}
 
 	reset()
 	f.deny = "application.stop"
 	f.start(t, `{"pause":true,"token":"key"}`)
-	f.send(f.command(t), http.MethodGet, "/script", "")
+	asks, _ := f.fetch(t, f.command(t))
+	f.send(asks, http.MethodGet, "/switch", "")
 	if co := f.cutover(t, state("failed")); !strings.Contains(co.Error, "Could not stop web on Dokploy") || !slices.Equal(f.did()[:2], started[:2]) {
 		t.Errorf("Dokploy refused: %q %v", co.Error, f.did())
 	}

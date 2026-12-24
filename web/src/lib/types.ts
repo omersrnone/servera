@@ -307,7 +307,14 @@ export type GitHubStatus = Schemas['GithubStatusResponse']
 export type GitHubManifest = Schemas['GithubManifestResponse']
 
 /** A ready-made project: a self-hosted app and the database it needs (internal/server/stacks.go). */
-export type Stack = Schemas['Stack']
+export type Stack = Schemas['Stack'] & {
+  /** A project of this workspace saved as a template (ADR 0124), listed among the others. */
+  saved?: ProjectTemplate
+}
+
+export type ProjectTemplate = Schemas['ProjectTemplate']
+export type TemplateDraft = Schemas['TemplateDraft']
+export type TemplateDraftValue = Schemas['TemplateDraftValue']
 
 /** A repository in the pickers: GitHub's, or a GitLab, Gitea or Forgejo connection's (ADR 0044). */
 export type GitHubRepo = Schemas['GitRepo']

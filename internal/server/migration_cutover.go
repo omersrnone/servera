@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -55,16 +56,30 @@ type CutoverPlanDomain struct {
 }
 
 func (s *Server) cutoverPlan(ctx context.Context, m *Migration, env *MigrationEnv) (*CutoverPlan, error) {
-	p := &CutoverPlan{Environment: env.Name, Source: m.Source, HasToken: m.HasToken, Copied: env.allCopied(m.Source), Apps: []string{}, Databases: []string{}, Domains: []CutoverPlanDomain{}}
+	p := &CutoverPlan{Environment: env.Name, Source: m.Source, HasToken: m.HasToken, Apps: []string{}, Databases: []string{}, Domains: []CutoverPlanDomain{}}
+	p.Copied = true
 	names := map[uuid.UUID]string{}
 	for _, ms := range env.Services {
 		names[ms.ServiceID] = ms.Name
 		if ms.Kind == "app" {
 			p.Apps = append(p.Apps, ms.Name)
 		}
+		if m.Source == sourceRailway && ms.Engine != "" {
+			p.Databases = append(p.Databases, ms.Name)
+			p.Copied = p.Copied && slices.ContainsFunc(env.Copies, func(c MigrationCopy) bool { return c.ServiceID == ms.ServiceID && c.State == "done" })
+		}
 	}
-	for _, c := range env.copied(m.Source) {
-		p.Databases = append(p.Databases, strings.TrimSpace(names[c.ServiceID]+" "+c.Path))
+	if m.Source == sourceDokploy {
+		items, err := s.movable(ctx, m, env)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range items {
+			p.Databases = append(p.Databases, it.name())
+			p.Copied = p.Copied && slices.ContainsFunc(env.Copies, func(c MigrationCopy) bool {
+				return c.ServiceID == it.ms.ServiceID && c.Path == it.path && c.State == "done"
+			})
+		}
 	}
 	switch {
 	// One from before the data could be copied (ADR 0123): nothing says what it left there.
@@ -199,7 +214,8 @@ func (s *Server) startCutover(ctx context.Context, uid uuid.UUID, m *Migration, 
 	if err != nil {
 		return nil, err
 	}
-	if s.sends.drop(envID); hasStep(co, "command") {
+	s.endSends(m.ProjectID, envID, "The switch took its place")
+	if hasStep(co, "command") {
 		var halt []string
 		if co.Pause {
 			halt = haltLines(env)
@@ -354,7 +370,7 @@ func (s *Server) runCutover(uid uuid.UUID, m *Migration, envID uuid.UUID, token 
 	// fail puts back what was done and records why it stopped.
 	fail := func(stepID string, err error) {
 		j.step(stepID, "failed", upperFirst(err.Error())+".")
-		s.sends.drop(envID) // its command sends nothing more
+		s.endSends(m.ProjectID, envID, "The switch ended") // its command sends nothing more
 		reverted, _ := j.revert(ctx)
 		j.update(func(co *Cutover) {
 			now := time.Now().UTC()
@@ -404,7 +420,7 @@ func (s *Server) runCutover(uid uuid.UUID, m *Migration, envID uuid.UUID, token 
 			fail("copy", err)
 			return
 		}
-		s.sends.drop(envID)
+		s.endSends(m.ProjectID, envID, "The switch ended")
 		j.step("copy", "done", "")
 	}
 
@@ -767,6 +783,9 @@ func (s *Server) startMoveBack(ctx context.Context, uid uuid.UUID, m *Migration,
 // recoverMigrations ends what a restart interrupted: copies and cutovers say so, and Move Back
 // stays available for what was switched.
 func (s *Server) recoverMigrations(ctx context.Context) {
+	if err := os.RemoveAll(s.moveDir()); err != nil {
+		s.log.Warn("migrations: remove what had arrived", "err", err)
+	}
 	ids, err := s.store.UnfinishedMigrations(ctx)
 	if err != nil {
 		s.log.Warn("migrations: recover", "err", err)
@@ -777,6 +796,7 @@ func (s *Server) recoverMigrations(ctx context.Context) {
 			now := time.Now().UTC()
 			for i := range m.Environments {
 				e := &m.Environments[i]
+				e.Command = nil
 				for k := range e.Copies {
 					if e.Copies[k].State == "running" {
 						e.Copies[k].State, e.Copies[k].FinishedAt = "failed", &now

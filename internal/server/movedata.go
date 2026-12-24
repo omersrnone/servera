@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,8 +31,8 @@ import (
 
 // The data of a move from Dokploy (ADR 0123). Its databases have no address the internet reaches, so
 // they are not fetched: a person runs one command on Dokploy's server, which reads each database and
-// each volume there and sends it here over HTTPS. The command is good for one hour and one run, and what
-// it runs has a token for each of them that takes one of them in, once.
+// each volume there and sends it here over HTTPS. The command is good for an hour, until it has begun to
+// send, and what it runs has a token for each of them that takes one of them in, once.
 //
 // ponytail: the tokens live in memory, so a restart of Servera ends a copy, and the person makes a new
 // command. Keep them in the database if copies of many hours have to outlive one.
@@ -50,11 +51,15 @@ const (
 // moveSend is a command that was made for an environment.
 type moveSend struct {
 	project, env uuid.UUID
-	envName      string
+	what         string // the project and the environment there
+	url          string // where it sends
 	token        []byte // hash of the one that fetches the script
-	script       string // empty once it was fetched
+	made         time.Time
 	expires      time.Time
+	begun        bool // something of it has arrived: the script is not given out any more
 	items        []*moveItem
+	over         context.Context // done once another command has taken its place, or the move is finished
+	end          context.CancelFunc
 	loading      sync.Mutex // one of them is put in place at a time: volumes of one app share its containers
 }
 
@@ -69,7 +74,7 @@ type moveItem struct {
 	id     string // of the file it is received into, as an upload
 	pieces int
 	size   int64
-	ended  bool
+	ended  atomic.Bool // set with mu held: nothing more is taken in, and what arrived is put in place
 	quiet  *time.Timer
 	// How it went, once it is in place or cannot be.
 	finished bool
@@ -96,13 +101,50 @@ func isToken(token string, hash []byte) bool {
 	return token != "" && subtle.ConstantTimeCompare(hashToken(token), hash) == 1
 }
 
-// item finds what a token takes in. Nothing is taken in with one that is a day old.
+// script writes what a command runs, as often as it is asked for until something of it has arrived: sudo may
+// be missing, or its password mistyped. Each has tokens of its own, so that only the last one can send.
+func (m *moveSends) script(token string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, c := range m.list {
+		if c.begun || !isToken(token, c.token) || time.Now().After(c.expires) {
+			continue
+		}
+		var b strings.Builder
+		sw := m.switches[c.env]
+		if sw != nil && sw.send != c {
+			sw = nil
+		}
+		b.WriteString(moveScript(c.url, c.what, sw != nil && len(sw.halt) > 0))
+		if sw != nil {
+			var token string
+			token, sw.token = newToken("svm_")
+			b.WriteString(strings.Join(append([]string{"switching " + token}, sw.halt...), "\n") + "\n")
+		}
+		for _, it := range c.items {
+			var token string
+			token, it.token = newToken("svm_")
+			app, service, _ := strings.Cut(it.ms.Container, "/")
+			line := []string{"database", token, it.name(), app, service, it.ms.Engine}
+			if it.path != "" {
+				line[0], line[5] = "volume", it.path
+			}
+			b.WriteString(compose.ShellJoin(line) + "\n")
+		}
+		b.WriteString("finish\n")
+		return b.String()
+	}
+	return ""
+}
+
+// item finds what a token takes in, which has begun with it. Nothing is taken in with one that is a day old.
 func (m *moveSends) item(token string) *moveItem {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, c := range m.list {
 		for _, it := range c.items {
 			if isToken(token, it.token) && time.Now().Before(c.expires.Add(24*time.Hour)) {
+				c.begun = true
 				if sw := m.switches[c.env]; sw != nil && sw.send == c {
 					sw.seen = time.Now()
 				}
@@ -111,6 +153,32 @@ func (m *moveSends) item(token string) *moveItem {
 		}
 	}
 	return nil
+}
+
+// receives says whether a copy is still being sent here, and not put in place already.
+func (m *moveSends) receives(env uuid.UUID, cp MigrationCopy) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.list, func(c *moveSend) bool {
+		return c.env == env && slices.ContainsFunc(c.items, func(it *moveItem) bool {
+			return it.ms.ServiceID == cp.ServiceID && it.path == cp.Path && !it.ended.Load()
+		})
+	})
+}
+
+// drop ends the commands of a project, or of one environment of it, and returns what they were to send.
+func (m *moveSends) drop(project, env uuid.UUID) (items []*moveItem) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.list = slices.DeleteFunc(m.list, func(c *moveSend) bool {
+		if c.project != project || env != uuid.Nil && c.env != env {
+			return time.Now().After(c.expires.Add(48 * time.Hour))
+		}
+		c.end()
+		items = append(items, c.items...)
+		return true
+	})
+	return items
 }
 
 // loadedBy says whether a server is told to load an upload now.
@@ -127,7 +195,7 @@ type migrationCommandRequest struct {
 }
 
 type migrationCommand struct {
-	Command   string    `json:"command" description:"Runs once, as root on the server that Dokploy runs on."`
+	Command   string    `json:"command" description:"Runs once, as root on the server that Dokploy runs on: with sudo, where there is one."`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
@@ -163,46 +231,51 @@ func (s *Server) postMigrationCommand(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	c := &moveSend{project: m.ProjectID, env: envID, envName: env.Name, expires: time.Now().Add(moveCommandTTL)}
-	var script strings.Builder
-	token, hash := newToken("svm_")
-	c.token = hash
-	script.WriteString(moveScript(s.requestURL(r)+"/api/move", m.SourceProjectName+" / "+env.Name, sw != nil && len(sw.halt) > 0))
-	if sw != nil {
-		script.WriteString(strings.Join(append([]string{"switching " + token}, sw.halt...), "\n") + "\n")
+	// Not at the address this browser uses: that may be .localhost, which is Dokploy's own server there.
+	c := &moveSend{project: m.ProjectID, env: envID, what: m.SourceProjectName + " / " + env.Name, url: s.publicURL() + "/api/move", made: time.Now().UTC()}
+	c.expires = c.made.Add(moveCommandTTL)
+	c.over, c.end = context.WithCancel(context.Background())
+	items, err := s.movable(r.Context(), m, env)
+	if err != nil {
+		s.fail(w, err)
+		return
 	}
-	add := func(ms MigrationService, at string) {
-		token, hash := newToken("svm_")
-		it := &moveItem{send: c, ms: ms, path: at, token: hash}
-		c.items = append(c.items, it)
-		app, service, _ := strings.Cut(ms.Container, "/")
-		if at == "" {
-			script.WriteString(compose.ShellJoin([]string{"database", token, it.name(), app, service, ms.Engine}) + "\n")
-		} else {
-			script.WriteString(compose.ShellJoin([]string{"volume", token, it.name(), app, service, at}) + "\n")
-		}
-	}
-	for _, ms := range env.Services {
-		if ms.Container == "" || len(in.ServiceIDs) > 0 && !slices.Contains(in.ServiceIDs, ms.ServiceID) {
+	for _, it := range items {
+		ms := it.ms
+		if len(in.ServiceIDs) > 0 && !slices.Contains(in.ServiceIDs, ms.ServiceID) {
 			continue
 		}
-		if slices.ContainsFunc(env.Copies, func(cp MigrationCopy) bool { return cp.ServiceID == ms.ServiceID && cp.State == "running" }) {
-			s.fail(w, conflictError{errors.New("a copy of " + ms.Name + " is already running")})
+		// One that is still being sent is sent anew: whoever runs the command may have broken it off.
+		if slices.ContainsFunc(env.Copies, func(cp MigrationCopy) bool {
+			return cp.ServiceID == ms.ServiceID && cp.State == "running" && !s.sends.receives(envID, cp)
+		}) {
+			s.fail(w, conflictError{errors.New("the data of " + ms.Name + " is being put in place: wait until that is done")})
 			return
 		}
-		if ms.Engine != "" {
-			add(ms, "")
-		}
-		for _, at := range ms.Volumes {
-			add(ms, at)
-		}
+		it.send = c
+		c.items = append(c.items, it)
 	}
 	if len(c.items) == 0 {
 		s.fail(w, validationError{errors.New("nothing here can be copied from Dokploy")})
 		return
 	}
-	script.WriteString("finish\n")
-	c.script = script.String()
+	if _, err := s.store.UpdateMigration(r.Context(), m.ProjectID, func(m *Migration) error {
+		if m.FinishedAt != nil {
+			return errMoveFinished(m)
+		}
+		m.env(envID).Command = &MoveCommand{MadeAt: c.made, ExpiresAt: c.expires}
+		return nil
+	}); err != nil {
+		s.fail(w, err)
+		return
+	}
+	token, hash := newToken("svm_")
+	c.token = hash
+	for _, it := range s.sends.drop(c.project, c.env) {
+		if it.receiving() {
+			it.fail(s, "A newer command took its place")
+		}
+	}
 	s.sends.mu.Lock()
 	// It may have ended, or its command have run, since it was looked at.
 	if sw != nil && (s.sends.switches[envID] != sw || sw.ran || sw.ended != nil) {
@@ -211,17 +284,49 @@ func (s *Server) postMigrationCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sw != nil {
-		sw.send = c
+		sw.send, sw.token = c, nil // a script of the one before goes no further
 	}
-	s.sends.list = slices.DeleteFunc(s.sends.list, func(o *moveSend) bool {
-		return o.project == c.project && o.env == c.env || time.Now().After(o.expires.Add(48*time.Hour))
-	})
 	s.sends.list = append(s.sends.list, c)
 	s.sends.mu.Unlock()
 	s.startMovedDatabases(r.Context(), c)
 	s.audit(r, &m.ProjectID, "migration.copy", "project", &m.ProjectID, map[string]any{"environment": env.Name, "services": len(c.items)})
 	writeJSON(w, http.StatusCreated, migrationCommand{ExpiresAt: c.expires,
-		Command: "curl -fsSL -H 'Authorization: Bearer " + token + "' " + s.requestURL(r) + "/api/move/script | sudo bash"})
+		Command: "curl -fsSL -H 'Authorization: Bearer " + token + "' " + c.url + "/script | $(command -v sudo) bash"})
+}
+
+// movable lists what a command copies in an environment: each database, and each volume by its path, without
+// what was deleted here since.
+func (s *Server) movable(ctx context.Context, m *Migration, env *MigrationEnv) (items []*moveItem, err error) {
+	services, err := s.store.ListServices(ctx, m.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, ms := range env.Services {
+		if ms.Container == "" || !slices.ContainsFunc(services, func(sv Service) bool { return sv.ID == ms.ServiceID }) {
+			continue
+		}
+		if ms.Engine != "" {
+			items = append(items, &moveItem{ms: ms})
+		}
+		vols, err := s.store.ServiceVolumes(ctx, ms.ServiceID, env.EnvironmentID)
+		if err != nil {
+			return nil, err
+		}
+		for _, at := range ms.Volumes {
+			if volumeAt(vols, at) != nil {
+				items = append(items, &moveItem{ms: ms, path: at})
+			}
+		}
+	}
+	return items, nil
+}
+
+// volumeAt is the volume that is mounted at a path, nil when there is none.
+func volumeAt(vols []Volume, at string) *Volume {
+	if i := slices.IndexFunc(vols, func(v Volume) bool { return path.Clean(v.MountPath) == at }); i >= 0 {
+		return &vols[i]
+	}
+	return nil
 }
 
 // startMovedDatabases deploys the databases of a copy that were only made: a dump needs a server to
@@ -249,23 +354,14 @@ func bearer(r *http.Request) string {
 	return token
 }
 
-// GET /api/move/script: what the command runs, once.
+const moveRefused = "This command was used already or is too old: make a new one in Servera."
+
+// GET /api/move/script: what the command runs. What is refused is a script too, since curl -f says
+// nothing but the number of an error.
 func (s *Server) sendMoveScript(w http.ResponseWriter, r *http.Request) {
-	token, script := bearer(r), ""
-	s.sends.mu.Lock()
-	for _, c := range s.sends.list {
-		if isToken(token, c.token) && time.Now().Before(c.expires) {
-			script, c.script = c.script, ""
-			if sw := s.sends.switches[c.env]; script != "" && sw != nil && sw.send == c {
-				sw.ran, sw.seen = true, time.Now()
-			}
-		}
-	}
-	s.sends.mu.Unlock()
+	script := s.sends.script(bearer(r))
 	if script == "" {
-		// With an error, so that curl -f says it and bash gets nothing.
-		http.Error(w, "this command was used already or is too old: make a new one in Servera", http.StatusGone)
-		return
+		script = "echo '" + moveRefused + "' >&2\nexit 1\n"
 	}
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -277,13 +373,17 @@ func (s *Server) takeMovePiece(w http.ResponseWriter, r *http.Request) {
 	it := s.sends.item(bearer(r))
 	n, err := strconv.Atoi(chiParam(r, "piece"))
 	if it == nil || err != nil || n < 0 {
-		http.Error(w, "this command was used already or is too old: make a new one in Servera", http.StatusGone)
+		http.Error(w, moveRefused, http.StatusGone)
 		return
 	}
 	it.mu.Lock()
 	defer it.mu.Unlock()
-	if it.ended {
+	if it.ended.Load() {
 		http.Error(w, "all of it was sent already", http.StatusGone)
+		return
+	}
+	if it.send.over.Err() != nil {
+		http.Error(w, moveRefused, http.StatusGone)
 		return
 	}
 	if s.held() {
@@ -303,13 +403,22 @@ func (s *Server) takeMovePiece(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if it.id == "" {
+		if err := s.recordMove(it, func(cp *MigrationCopy) {
+			*cp = MigrationCopy{ServiceID: it.ms.ServiceID, Path: it.path, State: "running", StartedAt: time.Now().UTC(), Counts: []protocol.ImportCount{}}
+		}); err != nil {
+			code := http.StatusInternalServerError
+			if errors.As(err, new(conflictError)) {
+				code = http.StatusConflict
+			}
+			http.Error(w, err.Error(), code)
+			return
+		}
 		it.id = ids.New().String()
 		it.quiet = time.AfterFunc(moveQuiet, func() { it.fail(s, "Nothing more came from Dokploy's server") })
-		s.recordMove(it, func(cp *MigrationCopy) {
-			*cp = MigrationCopy{ServiceID: it.ms.ServiceID, Path: it.path, State: "running", StartedAt: time.Now().UTC(), Counts: []protocol.ImportCount{}}
-		})
 	}
 	it.quiet.Reset(moveQuiet)
+	// A connection that is gone without a word would hold up the command that takes its place.
+	defer context.AfterFunc(it.send.over, func() { _ = http.NewResponseController(w).SetReadDeadline(time.Now()) })()
 	size, err := writePiece(s.moveFile(it.id), int64(n)*movePiece, http.MaxBytesReader(w, r.Body, movePiece))
 	if err != nil {
 		s.log.Warn("move: receive", "service", it.ms.Name, "err", err)
@@ -320,7 +429,11 @@ func (s *Server) takeMovePiece(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) moveFile(id string) string { return filepath.Join(s.uploadDir(), id+".tar.gz") }
+// moveDir holds what has arrived, apart from the uploads: no token outlives a restart, so all of it goes at
+// the next start.
+func (s *Server) moveDir() string { return filepath.Join(s.cfg.DataDir, "moves") }
+
+func (s *Server) moveFile(id string) string { return filepath.Join(s.moveDir(), id+".tar.gz") }
 
 // writePiece puts what in holds at a place in a file, which ends there, and says how long it is now.
 func writePiece(name string, at int64, in io.Reader) (int64, error) {
@@ -381,7 +494,7 @@ func readMoveReport(in io.Reader) (moveReport, error) {
 func (s *Server) endMoveItem(w http.ResponseWriter, r *http.Request) {
 	it := s.sends.item(bearer(r))
 	if it == nil {
-		http.Error(w, "this command was used already or is too old: make a new one in Servera", http.StatusGone)
+		http.Error(w, moveRefused, http.StatusGone)
 		return
 	}
 	rep, err := readMoveReport(http.MaxBytesReader(w, r.Body, 16<<20))
@@ -390,16 +503,21 @@ func (s *Server) endMoveItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it.mu.Lock()
-	if it.ended {
+	if it.ended.Load() {
 		it.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent) // said again after a broken connection
+		return
+	}
+	if it.send.over.Err() != nil {
+		it.mu.Unlock()
+		http.Error(w, moveRefused, http.StatusGone)
 		return
 	}
 	if rep.failed == "" && (rep.pieces != it.pieces || it.pieces == 0) {
 		rep.failed = "Not all of it arrived"
 	}
 	if rep.failed == "" {
-		it.ended = true
+		it.ended.Store(true)
 		it.quiet.Stop()
 	}
 	it.mu.Unlock()
@@ -411,23 +529,28 @@ func (s *Server) endMoveItem(w http.ResponseWriter, r *http.Request) {
 	s.longRequests.Add(1)
 	go func() {
 		defer s.longRequests.Add(-1)
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
-		defer cancel()
 		defer os.Remove(s.moveFile(it.id))
-		counts, err := s.loadMoved(ctx, it, rep)
-		s.finishMoveItem(it, counts, err)
+		counts, err := s.loadMoved(context.Background(), it, rep)
+		s.finishMoveItem(it, counts, rep.warnings, err)
 	}()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// receiving says whether some of it has arrived, and not all.
+func (it *moveItem) receiving() bool {
+	it.mu.Lock()
+	defer it.mu.Unlock()
+	return it.id != "" && !it.ended.Load()
 }
 
 // fail ends what was not all received.
 func (it *moveItem) fail(s *Server, why string) {
 	it.mu.Lock()
-	if it.ended {
+	if it.ended.Load() {
 		it.mu.Unlock()
 		return
 	}
-	it.ended = true
+	it.ended.Store(true)
 	if it.quiet != nil {
 		it.quiet.Stop()
 	}
@@ -435,10 +558,10 @@ func (it *moveItem) fail(s *Server, why string) {
 		_ = os.Remove(s.moveFile(it.id))
 	}
 	it.mu.Unlock()
-	s.finishMoveItem(it, nil, errors.New(why))
+	s.finishMoveItem(it, nil, nil, errors.New(why))
 }
 
-func (s *Server) finishMoveItem(it *moveItem, counts []protocol.ImportCount, err error) {
+func (s *Server) finishMoveItem(it *moveItem, counts []protocol.ImportCount, warnings []string, err error) {
 	defer func() {
 		it.mu.Lock()
 		it.finished, it.err = true, err
@@ -450,9 +573,9 @@ func (s *Server) finishMoveItem(it *moveItem, counts []protocol.ImportCount, err
 			s.importLog(context.Background(), sv, it.send.env, "✖ Copying data from Dokploy failed: %v", err)
 		}
 	}
-	s.recordMove(it, func(cp *MigrationCopy) {
+	_ = s.recordMove(it, func(cp *MigrationCopy) {
 		now := time.Now().UTC()
-		cp.ServiceID, cp.Path, cp.FinishedAt, cp.State, cp.Error, cp.Counts = it.ms.ServiceID, it.path, &now, "done", "", counts
+		cp.ServiceID, cp.Path, cp.FinishedAt, cp.State, cp.Error, cp.Counts, cp.Warnings = it.ms.ServiceID, it.path, &now, "done", "", counts, warnings
 		if cp.StartedAt.IsZero() {
 			cp.StartedAt = now
 		}
@@ -460,21 +583,44 @@ func (s *Server) finishMoveItem(it *moveItem, counts []protocol.ImportCount, err
 			cp.Counts = []protocol.ImportCount{}
 		}
 		if err != nil {
-			cp.State, cp.Error = "failed", upperFirst(err.Error())
+			cp.State, cp.Error, cp.Warnings = "failed", upperFirst(err.Error()), nil
 		}
 	})
 }
 
-func (s *Server) recordMove(it *moveItem, fn func(cp *MigrationCopy)) {
+// recordMove writes down how a copy stands, and with it how long its command is still waited for: until all
+// of it has ended, or nothing has come for a while. It refuses once the move is finished.
+func (s *Server) recordMove(it *moveItem, fn func(cp *MigrationCopy)) error {
 	_, err := s.store.UpdateMigration(context.Background(), it.send.project, func(m *Migration) error {
-		if e := m.env(it.send.env); e != nil {
+		if m.FinishedAt != nil {
+			return errMoveFinished(m)
+		}
+		e := m.env(it.send.env)
+		if e == nil {
+			return nil
+		}
+		if e.Command == nil || !e.Command.MadeAt.Equal(it.send.made) {
 			fn(e.copyAt(it.ms.ServiceID, it.path))
+			return nil // a newer one's
+		}
+		// A command that has begun copies all it was made for anew. What an earlier one brought counts no more:
+		// broken off after the first, this one would leave the rest as old as it was and look complete.
+		e.Copies = slices.DeleteFunc(e.Copies, func(cp MigrationCopy) bool {
+			return cp.State == "done" && cp.FinishedAt != nil && cp.FinishedAt.Before(it.send.made) &&
+				slices.ContainsFunc(it.send.items, func(o *moveItem) bool { return o.ms.ServiceID == cp.ServiceID && o.path == cp.Path })
+		})
+		fn(e.copyAt(it.ms.ServiceID, it.path))
+		if !slices.ContainsFunc(it.send.items, func(o *moveItem) bool { return !o.ended.Load() }) {
+			e.Command = nil
+		} else if until := time.Now().UTC().Add(moveQuiet); until.After(e.Command.ExpiresAt) {
+			e.Command.ExpiresAt = until
 		}
 		return nil
 	})
 	if err != nil {
 		s.log.Warn("migration: record copy", "service", it.ms.Name, "err", err)
 	}
+	return err
 }
 
 // loadMoved puts what was received in place, after a backup of what is there, and says what was counted.
@@ -497,7 +643,14 @@ func (s *Server) loadMoved(ctx context.Context, it *moveItem, rep moveReport) (c
 	}
 	it.send.loading.Lock()
 	defer it.send.loading.Unlock()
+	if m, err := s.store.ProjectMigration(ctx, it.send.project); err != nil {
+		return nil, err
+	} else if m.FinishedAt != nil {
+		return nil, errMoveFinished(m)
+	}
 	err = s.restores.run(ctx, sv.ID, env, "import", nil, func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, 6*time.Hour)
+		defer cancel()
 		if it.path != "" {
 			return s.loadMovedVolume(ctx, sv, env, it.path, up)
 		}
@@ -557,6 +710,14 @@ func (s *Server) lendUpload(id string, node uuid.UUID) (back func(), err error) 
 // loadMovedVolume fills a volume. One of an app that never ran is put on the server the app will run on,
 // so that the app finds its files the first time it starts.
 func (s *Server) loadMovedVolume(ctx context.Context, sv Service, env uuid.UUID, at string, up *protocol.Upload) error {
+	vols, err := s.store.ServiceVolumes(ctx, sv.ID, env)
+	if err != nil {
+		return err
+	}
+	v := volumeAt(vols, at)
+	if v == nil {
+		return errors.New("it has no volume at " + at + " any more")
+	}
 	node, err := s.placeService(ctx, sv.ID, env)
 	if err != nil {
 		return err
@@ -566,17 +727,9 @@ func (s *Server) loadMovedVolume(ctx context.Context, sv Service, env uuid.UUID,
 		return err
 	}
 	defer back()
-	vols, err := s.store.ServiceVolumes(ctx, sv.ID, env)
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(vols, func(v Volume) bool { return path.Clean(v.MountPath) == at })
-	if i < 0 {
-		return errors.New("it has no volume at " + at + " any more")
-	}
-	v := vols[i]
-	if _, err := s.store.ActiveDeployment(ctx, sv.ID, env); err == nil && v.NodeID != nil {
-		if _, err := s.runVolumeBackup(ctx, sv, v, env, "pre-import"); err != nil {
+	// One that had a server may hold something, whether its app runs or not.
+	if v.NodeID != nil {
+		if _, err := s.runVolumeBackup(ctx, sv, *v, env, "pre-import"); err != nil {
 			return fmt.Errorf("the backup of what the volume holds failed, nothing was copied: %w", err)
 		}
 	}
@@ -644,37 +797,75 @@ for t in docker curl dd tar find gzip awk; do
   command -v "$t" >/dev/null || { echo "This server has no $t, which the copy needs." >&2; exit 1; }
 done
 tar --version | grep GNU >/dev/null || { echo "The copy needs GNU tar." >&2; exit 1; }
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-bad=0
+tmp=$(mktemp -d) || exit 1
+bad=0; item=""; why=""; broke=""; switch=""
+# What is broken off says so: else its copy stands as running for as long as Servera waits for more.
+leave() {
+  trap '' INT TERM HUP
+  if [ -n "$switch" ]; then
+    curl -sS -o /dev/null --max-time 30 --retry 5 --retry-connrefused -X DELETE -H "@$tmp/switch" --data-binary "${why:-$broke}" "$url/switch"
+  fi
+  if [ -n "$item" ]; then
+    printf 'failed\tThe command was stopped\n' >"$tmp/report"
+    call 3 --data-binary "@$tmp/report" "$url/done"
+  fi
+  rm -rf "$tmp"
+}
+trap leave EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 
+# A request to Servera, made again when the connection breaks: curl does that by itself only from 7.71 on.
+call() { # how often at most, and curl's arguments
+  local most=$1 try=1 code; shift
+  while :; do
+    : >"$tmp/answer"
+    code=$(curl -sS -o "$tmp/answer" -w '%{http_code}' --connect-timeout 30 --speed-limit 1 --speed-time 120 -H "@$tmp/auth" "$@" 2>"$tmp/curl") ||
+      case "$code" in 2*) code=000 ;; esac
+    case "$code" in
+      2*) return 0 ;;
+      507) return 1 ;;
+      '' | 0* | 1* | 408 | 429 | 5*) ;;
+      *) return 1 ;;
+    esac
+    [ "$try" -lt "$most" ] || return 1
+    sleep $((try * 5)); try=$((try + 1))
+  done
+}
+refusal() {
+  [ -s "$tmp/answer" ] || [ -s "$tmp/curl" ] || echo "Servera answered with an error" >"$tmp/curl"
+  { head -c 300 "$tmp/answer"; head -c 300 "$tmp/curl"; } | tr '\n\t' '  '
+}
 begin() { # token name
   printf 'Authorization: Bearer %s\n' "$1" >"$tmp/auth"
   rm -f "$tmp/refused"; : >"$tmp/pieces"; : >"$tmp/said"; : >"$tmp/report"
-  echo "$2"
+  item=$2; echo "$2"
 }
 # One piece at a time, kept until it has arrived, so that it can be sent again.
 send() {
-  local n=0 code
+  local n=0
   while dd bs=1M count="$piece" iflag=fullblock status=none of="$tmp/piece" 2>"$tmp/refused" || return 1; [ -s "$tmp/piece" ]; do
-    code=$(curl -sS -o "$tmp/answer" -w '%{http_code}' --retry 8 --retry-delay 3 --retry-connrefused -H "@$tmp/auth" -T "$tmp/piece" "$url/data/$n" 2>"$tmp/curl")
-    case "$code" in
-      2*) echo x >>"$tmp/pieces"; printf . ;;
-      *) { head -c 300 "$tmp/answer"; head -c 300 "$tmp/curl"; } 2>/dev/null | tr '\n\t' '  ' >"$tmp/refused"; return 1 ;;
-    esac
+    call 8 -T "$tmp/piece" "$url/data/$n" || { refusal >"$tmp/refused"; return 1; }
+    echo x >>"$tmp/pieces"; printf .
     n=$((n + 1))
   done
 }
 end() { # status
+  local why=""
   if [ "$1" = 0 ]; then
     printf 'pieces\t%s\n' "$(wc -l <"$tmp/pieces")" >>"$tmp/report"
-    echo "  sent"
   else
     why=$(cat "$tmp/refused" 2>/dev/null)
     [ -n "$why" ] || why=$(grep -v -E "^(count|warn)$(printf '\t')" "$tmp/said" | tail -n 3 | tr '\n\t' '  ' | head -c 600)
-    printf 'failed\t%s\n' "${why:-It could not be read on the Dokploy server}" >"$tmp/report"
-    echo "  failed: ${why:-it could not be read}"; bad=1
+    [ -n "$why" ] || why="It could not be read on the Dokploy server"
+    printf 'failed\t%s\n' "$why" >"$tmp/report"
   fi
-  curl -sS -o /dev/null --retry 8 --retry-delay 3 --retry-connrefused -H "@$tmp/auth" --data-binary "@$tmp/report" "$url/done" || bad=1
+  call 8 --data-binary "@$tmp/report" "$url/done" || why=${why:-"Servera did not take the end of it: $(refusal)"}
+  if [ -n "$why" ]; then broke=${broke:-"could not copy $item ($why)"}; fi
+  item=""
+  if [ -z "$why" ]; then
+    echo "  sent"; grep "^warn$(printf '\t')" "$tmp/report" | cut -f 2- | sed 's/^/  /'
+  else
+    echo "  failed: $why"; bad=1
+  fi
 }
 container() { # app, service of a Compose file, more for docker ps
   local app=$1 service=$2; shift 2
@@ -729,9 +920,7 @@ files() {
 }
 # For a switch: Servera stops the apps before anything is read, and starts them again if this ends early.
 switching() { # token
-  printf 'Authorization: Bearer %s\n' "$1" >"$tmp/switch"; why=""; halted=""
-  trap '[ -n "$halted" ] || curl -sS -o /dev/null --max-time 30 --retry 5 --retry-connrefused -X DELETE -H "@$tmp/switch" --data-binary "$why" "$url/switch"; rm -rf "$tmp"' EXIT
-  trap 'exit 1' INT TERM HUP
+  printf 'Authorization: Bearer %s\n' "$1" >"$tmp/switch"; switch=1
   echo "Waiting until the apps have stopped"
   while :; do
     case "$(may)" in 204) break ;; 410) over ;; esac
@@ -760,8 +949,8 @@ halt() { # name app service
   done
 }
 finish() {
-  halted=1
   if [ "$bad" = 0 ]; then
+    switch=""
     echo "All of it was sent. Servera puts it in place now: follow it there, on the map of the project."
   else
     echo "Not all of it was sent. Servera says what is missing, on the map of the project." >&2; exit 1

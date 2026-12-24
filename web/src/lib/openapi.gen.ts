@@ -2146,7 +2146,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Makes the command that copies the databases and volumes of the environment from Dokploy. It runs once, on Dokploy's server, within the hour. */
+        /** @description Makes the command that copies the databases and volumes of the environment from Dokploy. It runs once, on Dokploy's server, within the hour. A newer one takes its place. */
         post: operations["postMigrationCommand"];
         delete?: never;
         options?: never;
@@ -2413,6 +2413,41 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectID}/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What a template saved from an environment would hold: its services, and each value to decide about. Values that are secret are named and not shown. */
+        get: operations["draftTemplate"];
+        put?: never;
+        /** @description Saves an environment as a template of the project's workspace. Every value the draft lists needs a decision; a secret one cannot be kept. */
+        post: operations["saveTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectID}/templates/{templateID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Creates a saved template's services in every environment of the project and deploys them. What the template asks for must be answered. */
+        post: operations["useTemplate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4643,6 +4678,39 @@ export interface paths {
         head?: never;
         /** @description Changes the username or the token; a token left empty keeps the saved one. Checked like a new set. */
         patch: operations["updateRegistry"];
+        trace?: never;
+    };
+    "/workspaces/{workspaceID}/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listProjectTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceID}/templates/{templateID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Projects made from it stay as they are. */
+        delete: operations["deleteProjectTemplate"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -7300,7 +7368,7 @@ export interface components {
             sourceUrl?: string;
         };
         MigrationCommand: {
-            /** @description Runs once, as root on the server that Dokploy runs on. */
+            /** @description Runs once, as root on the server that Dokploy runs on: with sudo, where there is one. */
             command: string;
             /** Format: date-time */
             expiresAt: string;
@@ -7322,6 +7390,8 @@ export interface components {
             startedAt: string;
             /** @enum {string} */
             state: "running" | "done" | "failed";
+            /** @description What the copy from Dokploy left out, or may not have whole. */
+            warnings?: string[];
         };
         MigrationCopyRequest: {
             /** Format: uuid */
@@ -7329,6 +7399,8 @@ export interface components {
             token?: string;
         };
         MigrationEnv: {
+            /** @description The command that copies the data from Dokploy, while more is waited for. */
+            command?: components["schemas"]["MoveCommand"];
             copies: components["schemas"]["MigrationCopy"][];
             cutover?: components["schemas"]["Cutover"];
             /** Format: uuid */
@@ -7406,6 +7478,15 @@ export interface components {
         };
         MoveBackRequest: {
             token?: string;
+        };
+        MoveCommand: {
+            /**
+             * Format: date-time
+             * @description Until when it is waited for: an hour after it was made, or after something of it last began or ended.
+             */
+            expiresAt: string;
+            /** Format: date-time */
+            madeAt: string;
         };
         MoveProjectRequest: {
             /** Format: uuid */
@@ -8300,6 +8381,31 @@ export interface components {
             /** Format: uuid */
             workspaceId: string;
         };
+        ProjectTemplate: {
+            /** @description The values to give when it is used. */
+            asks: components["schemas"]["ProjectTemplateAsk"][];
+            /** Format: date-time */
+            createdAt: string;
+            description: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            services: components["schemas"]["ProjectTemplateService"][];
+        };
+        ProjectTemplateAsk: {
+            /** @description The names of the services that use it; empty for a shared variable. */
+            for: string[];
+            /** @description What its answer is given under. */
+            id: string;
+            key: string;
+            secret: boolean;
+        };
+        ProjectTemplateService: {
+            icon?: string;
+            kind: string;
+            name: string;
+            template?: string;
+        };
         PromoteStandbyRequest: {
             /** @description The database's name, to confirm promotion. */
             confirmName: string;
@@ -8914,6 +9020,13 @@ export interface components {
             samlMetadataUrl?: string;
             trustEmail?: boolean;
         };
+        SaveTemplateRequest: {
+            description?: string;
+            /** Format: uuid */
+            environmentId: string;
+            name: string;
+            values: components["schemas"]["TemplateChoice"][];
+        };
         ScaleConfig: {
             /** @description Requests one instance takes at once before another starts. 0 = 50. */
             concurrency?: number;
@@ -9431,6 +9544,35 @@ export interface components {
             port: number;
             versions?: string[];
         };
+        TemplateChoice: {
+            key: string;
+            /** @description The service's slug; empty for a shared variable. */
+            service: string;
+            /**
+             * @description keep saves the value, generate makes a new one of the same form each time, ask has it entered when the template is used.
+             * @enum {string}
+             */
+            use: "keep" | "generate" | "ask";
+        };
+        TemplateDraft: {
+            services: components["schemas"]["ProjectTemplateService"][];
+            /** @description The values to decide about. References to other variables are always kept and are not listed. */
+            values: components["schemas"]["TemplateDraftValue"][];
+        };
+        TemplateDraftValue: {
+            /** @description The variables that hold it: more than one for a secret that several share. */
+            places: components["schemas"]["TemplatePlace"][];
+            secret: boolean;
+            /** @enum {string} */
+            suggested: "keep" | "generate" | "ask";
+            /** @description The value, unless it is secret. */
+            value?: string;
+        };
+        TemplatePlace: {
+            key: string;
+            /** @description The service's slug; empty for a shared variable. */
+            service: string;
+        };
         TestChannelResponse: {
             /** Format: int64 */
             durationMs: number;
@@ -9614,6 +9756,17 @@ export interface components {
             requests: number;
             running: number;
             services: number;
+        };
+        UseTemplateRequest: {
+            /** @description A value for each of the template's asks, by its id. An empty one is an answer too. */
+            answers?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: uuid
+             * @description The server the services run on from the start (GET /nodes), instead of the ones Servera picks.
+             */
+            nodeId?: string;
         };
         User: {
             admin: boolean;
@@ -15295,6 +15448,107 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateStackRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Service"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    draftTemplate: {
+        parameters: {
+            query: {
+                environment: string;
+            };
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDraft"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    saveTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectTemplate"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    useTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectID: string;
+                templateID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseTemplateRequest"];
             };
         };
         responses: {
@@ -21480,6 +21734,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SaveRegistryResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    listProjectTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectTemplate"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deleteProjectTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceID: string;
+                templateID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldCall"];
                 };
             };
             default: {

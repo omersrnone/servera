@@ -302,6 +302,9 @@ func (s *Server) copyDatabase(ctx context.Context, sv Service, envID uuid.UUID, 
 		s.binlogStartsAnew(context.WithoutCancel(ctx), sv.ID, envID)
 	}
 	if err != nil {
+		if from.Upload != nil && !strings.HasPrefix(err.Error(), protocol.ImportUntouched) {
+			err = fmt.Errorf("%w. The database may hold only a part of the data now: its backup from before the copy can be restored", err)
+		}
 		return nil, err
 	}
 	if res.Counts == nil {

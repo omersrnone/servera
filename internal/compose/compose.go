@@ -1033,6 +1033,9 @@ func hostRe(name string) *regexp.Regexp {
 // hostKey names a variable that holds a host by itself (DB_HOST=db).
 var hostKey = regexp.MustCompile(`(?i)(host|addr|server|endpoint|broker|upstream|_url$|_uri$|dsn)`)
 
+// HoldsHost says whether a variable's name is that of one that holds a host by itself.
+func HoldsHost(key string) bool { return hostKey.MatchString(key) }
+
 // namesHost says whether a variable k=v reaches the service called name: in a URL, as host:port,
 // or as the whole value of a variable that holds a host. A database named like a service (wordpress)
 // is not a connection.

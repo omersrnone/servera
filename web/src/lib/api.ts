@@ -5,6 +5,8 @@ import { answered, isSilence, unanswered, waiting } from './answers'
 import { sentence } from './sentence'
 import type {
   AccountPasskeys,
+  ProjectTemplate,
+  TemplateDraft,
   AccountSecurity,
   GitConnection,
   Invitation,
@@ -352,6 +354,14 @@ export const api = {
   createInvite: (id: UUID, email: string, role: Role) =>
     request<Schemas['CreateInviteResponse']>('POST', `/workspaces/${id}/invites`, { body: { email, role } satisfies Schemas['CreateInviteRequest'] }),
   revokeInvite: (id: UUID, inviteId: UUID) => request<void>('DELETE', `/workspaces/${id}/invites/${inviteId}`),
+  // projects saved as templates (ADR 0124)
+  projectTemplates: (id: UUID) => request<ProjectTemplate[]>('GET', `/workspaces/${id}/templates`),
+  deleteProjectTemplate: (id: UUID, templateId: UUID) => request<void>('DELETE', `/workspaces/${id}/templates/${templateId}`),
+  templateDraft: (projectId: UUID, environmentId: UUID) => request<TemplateDraft>('GET', `/projects/${projectId}/template`, { query: env(environmentId) }),
+  saveTemplate: (projectId: UUID, input: Schemas['SaveTemplateRequest']) => request<ProjectTemplate>('POST', `/projects/${projectId}/template`, { body: input }),
+  useTemplate: (projectId: UUID, templateId: UUID, answers: Record<string, string>) =>
+    request<Service[]>('POST', `/projects/${projectId}/templates/${templateId}`, { body: { answers } satisfies Schemas['UseTemplateRequest'] }),
+
   // private registries (ADR 0050)
   registries: (id: UUID) => request<Schemas['RegistriesResponse']>('GET', `/workspaces/${id}/registries`),
   createRegistry: (id: UUID, input: Schemas['SaveRegistryRequest']) =>

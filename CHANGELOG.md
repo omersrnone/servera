@@ -18,17 +18,52 @@ How to write an entry:
 ### Added
 
 - **Switch from Dokploy with one command.** **Switch…** on the map of a project moved from Dokploy gives you one
-  command for its server. It stops the apps there and sends the databases and the files of the volumes here
-  over HTTPS; Servera then points the domains here, and **Move Back…** undoes it
-  ([guide](docs/guides/import-from-dokploy.md#switch)).
-- **Copy the data over from Dokploy before that.** **⋯ → Copy the Data First…** makes a command that only
-  copies, to try the project here. Nothing is stopped there, what is here is backed up first, and both sides
-  are counted ([guide](docs/guides/import-from-dokploy.md#copy-the-data-first)).
+  command for its server. It stops the apps there and sends the databases and the files of the volumes here;
+  Servera then points the domains here, and **Move Back…** undoes it. Copying the data before that is a choice
+  now, under **⋯** ([guide](docs/guides/import-from-dokploy.md#switch)).
 
 ### Upgrade notes
 
-- A project you moved from Dokploy with v0.1.0-rc.51 can neither copy its data nor switch: import
-  it again for that, or point its domains here yourself.
+- A project you moved from Dokploy with v0.1.0-rc.51 cannot switch: import it again for that, or point its
+  domains here yourself.
+
+## v0.1.0-rc.52 (2026-12-24)
+
+### Security
+
+Update soon if people of several workspaces share your installation, or if they sign in through an
+identity provider.
+
+- **An address counts as somebody's only once it is proven.** Open invitations, and the sign-in and groups
+  of an identity provider, went by an account's address, though an invitation's link shows nothing about
+  whose address it is when the inviter passes it on. The link in the invitation's email proves it now, and
+  so do a code mailed there and a provider's sign-in.
+
+### Added
+
+- **Copy the data over from Dokploy.** A project moved from Dokploy has a **Copy the data** step on its map. It
+  makes one command to run on Dokploy's server, which sends the databases and the files of the volumes here
+  over HTTPS. Nothing is stopped there, what is here is backed up first, and both sides are counted. A
+  connection that breaks is tried again ([guide](docs/guides/import-from-dokploy.md#copy-the-data)).
+- **A project saved as a template.** *Save as Template…* in a project's settings saves its services,
+  settings, databases and references for everyone in the workspace; it then stands under **+ → Template**.
+  Secrets are never saved: each new project gets its own, or is asked for them. Data and custom domains
+  are left out. Also `servera templates save`, `servera add -t` and the MCP server's `save-template`
+  ([guide](docs/guides/project-templates.md)).
+
+### Fixed
+
+- Workspaces that a provider gives by its SCIM groups stay when somebody signs in and the provider sends no
+  groups along.
+- With two or more highly available databases on one server, automatic takeover (beta) could move one of them
+  for nothing after that server had been cut off or restarted. No data was lost.
+
+### Upgrade notes
+
+- Someone who joined with a link you sent them yourself does not see further invitations in the workspace
+  menu: send them each link. Before an identity provider signs them in, they sign in with their password
+  once and choose **Connect** in Settings → You.
+- A project you moved from Dokploy with v0.1.0-rc.51 has no **Copy the data** step: import it again to get one.
 - A server takes the data in only once its agent runs this version too.
 
 ## v0.1.0-rc.51 (2026-12-24)

@@ -3,12 +3,13 @@ import { LanguageMark } from '@/components/LanguageMark'
 import { repoLabel, repoProvider } from '@/lib/github'
 import { relativeTime } from '@/lib/format'
 import { ADMIN_ONLY, CHOICES, choiceName, mayChoose, type Choice } from '../choices'
-import { find, inShort, isCertain, versionOf, type Found } from '../find'
+import { find, isCertain, versionOf, type Found } from '../find'
 import { ChoiceMark, DatabaseMark, Glyph, ImageMark, RepoMark, TemplateMark } from '../marks'
 import { readSchedule, type Schedule } from '../schedule'
 import type { Item, View } from '../steps'
 import { understand } from '../understand'
 import type { World } from '../world'
+import { aboutOf } from './catalogue'
 import { composeItems } from './compose'
 
 export function startView(text: string, w: World): View {
@@ -67,7 +68,7 @@ function foundItems(f: Found, text: string, w: World): Item[] {
     case 'database':
       return [{ id: `database:${f.database.key}:${f.version ?? ''}`, mark: <DatabaseMark database={f.database} />, verb: 'Create', name: [f.database.name, versionOf(f)].filter(Boolean).join(' '), act: () => w.create.database(f.database, f.version) }]
     case 'template':
-      return [{ id: `template:${f.template.key}`, mark: <TemplateMark template={f.template} />, verb: 'Deploy', name: f.template.name, about: inShort(f.template), act: () => w.create.template(f.template) }]
+      return [{ id: `template:${f.template.key}`, mark: <TemplateMark template={f.template} />, verb: 'Deploy', name: f.template.name, about: aboutOf(f.template), act: () => w.template(f.template) }]
     case 'function':
       return [{ id: `function:${f.runtime.key}`, mark: <LanguageMark runtime={f.runtime.key} />, verb: 'Write a', name: `${f.runtime.name} Function`, act: () => w.go({ at: 'starter', runtime: f.runtime }) }]
     case 'prompt':

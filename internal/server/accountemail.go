@@ -152,7 +152,7 @@ func (s *Server) changeEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if mail == nil {
-		if s.setEmail(w, r, u, in.Email) {
+		if s.setEmail(w, r, u, in.Email, false) {
 			writeJSON(w, http.StatusOK, changeEmailResponse{})
 		}
 		return
@@ -201,14 +201,14 @@ func (s *Server) confirmEmail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "the code is not right: use the one in the newest email")
 		return
 	}
-	if s.setEmail(w, r, u, email) {
+	if s.setEmail(w, r, u, email, true) {
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
 // setEmail changes the address, signs out the other sessions as a new password does, and tells the old
-// address. False when it has answered why not.
-func (s *Server) setEmail(w http.ResponseWriter, r *http.Request, u *User, email string) bool {
+// address. proven is whether its code came back. False when it has answered why not.
+func (s *Server) setEmail(w http.ResponseWriter, r *http.Request, u *User, email string, proven bool) bool {
 	ctx := r.Context()
 	why, mail, err := s.emailFixed(ctx, u) // again: a provider may have taken the account over since the code was sent
 	if err != nil {
@@ -219,7 +219,7 @@ func (s *Server) setEmail(w http.ResponseWriter, r *http.Request, u *User, email
 		writeError(w, http.StatusConflict, why)
 		return false
 	}
-	_, err = s.store.db.Exec(ctx, `UPDATE users SET email=$2, updated_at=now() WHERE id=$1`, u.ID, email)
+	_, err = s.store.db.Exec(ctx, `UPDATE users SET email=$2, email_proven=$3, updated_at=now() WHERE id=$1`, u.ID, email, proven)
 	if errors.Is(mapErr(err), ErrConflict) {
 		writeError(w, http.StatusConflict, "another account has this address")
 		return false

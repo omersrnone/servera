@@ -956,7 +956,8 @@ type ExecCaptureResult struct {
 	Truncated bool   `json:"truncated"` // stdout was longer than MaxBytes
 }
 
-// ImportUntouched begins the error of a MySQL import that failed before it changed the database.
+// ImportUntouched begins the error of an import that failed before it changed the database: of one into
+// MySQL, and of any engine's from an Upload.
 const ImportUntouched = "nothing was changed: "
 
 // ImportDBResult is what an import verified: the rows of each table (documents of each

@@ -6499,7 +6499,7 @@
     },
     "/projects/{projectID}/migration/command": {
       "post": {
-        "description": "Makes the command that copies the databases and volumes of the environment from Dokploy. It runs once, on Dokploy's server, within the hour.",
+        "description": "Makes the command that copies the databases and volumes of the environment from Dokploy. It runs once, on Dokploy's server, within the hour. A newer one takes its place.",
         "operationId": "postMigrationCommand",
         "parameters": [
           {
@@ -7612,6 +7612,165 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateStackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Service"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          }
+        },
+        "x-servera-access": "member"
+      }
+    },
+    "/projects/{projectID}/template": {
+      "get": {
+        "description": "What a template saved from an environment would hold: its services, and each value to decide about. Values that are secret are named and not shown.",
+        "operationId": "draftTemplate",
+        "parameters": [
+          {
+            "name": "environment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDraft"
+                }
+              }
+            }
+          }
+        },
+        "x-servera-access": "admin"
+      },
+      "post": {
+        "description": "Saves an environment as a template of the project's workspace. Every value the draft lists needs a decision; a secret one cannot be kept.",
+        "operationId": "saveTemplate",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTemplateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectTemplate"
+                }
+              }
+            }
+          }
+        },
+        "x-servera-access": "admin"
+      }
+    },
+    "/projects/{projectID}/templates/{templateID}": {
+      "post": {
+        "description": "Creates a saved template's services in every environment of the project and deploys them. What the template asks for must be answered.",
+        "operationId": "useTemplate",
+        "parameters": [
+          {
+            "name": "projectID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "templateID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseTemplateRequest"
               }
             }
           },
@@ -16502,6 +16661,102 @@
         },
         "x-servera-access": "admin"
       }
+    },
+    "/workspaces/{workspaceID}/templates": {
+      "get": {
+        "description": "",
+        "operationId": "listProjectTemplates",
+        "parameters": [
+          {
+            "name": "workspaceID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectTemplate"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          }
+        },
+        "x-servera-access": "member"
+      }
+    },
+    "/workspaces/{workspaceID}/templates/{templateID}": {
+      "delete": {
+        "description": "Projects made from it stay as they are.",
+        "operationId": "deleteProjectTemplate",
+        "parameters": [
+          {
+            "name": "workspaceID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "templateID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldCall"
+                }
+              }
+            }
+          }
+        },
+        "x-servera-access": "admin",
+        "x-servera-asks": true
+      }
     }
   },
   "components": {
@@ -25250,7 +25505,7 @@
       "MigrationCommand": {
         "properties": {
           "command": {
-            "description": "Runs once, as root on the server that Dokploy runs on.",
+            "description": "Runs once, as root on the server that Dokploy runs on: with sudo, where there is one.",
             "type": "string"
           },
           "expiresAt": {
@@ -25314,6 +25569,13 @@
               "failed"
             ],
             "type": "string"
+          },
+          "warnings": {
+            "description": "What the copy from Dokploy left out, or may not have whole.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -25338,6 +25600,10 @@
       },
       "MigrationEnv": {
         "properties": {
+          "command": {
+            "$ref": "#/components/schemas/MoveCommand",
+            "description": "The command that copies the data from Dokploy, while more is waited for."
+          },
           "copies": {
             "items": {
               "$ref": "#/components/schemas/MigrationCopy"
@@ -25612,6 +25878,24 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "MoveCommand": {
+        "properties": {
+          "expiresAt": {
+            "description": "Until when it is waited for: an hour after it was made, or after something of it last began or ended.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "madeAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "madeAt",
+          "expiresAt"
+        ],
         "type": "object"
       },
       "MoveProjectRequest": {
@@ -28623,6 +28907,95 @@
         ],
         "type": "object"
       },
+      "ProjectTemplate": {
+        "properties": {
+          "asks": {
+            "description": "The values to give when it is used.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectTemplateAsk"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectTemplateService"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "createdAt",
+          "services",
+          "asks"
+        ],
+        "type": "object"
+      },
+      "ProjectTemplateAsk": {
+        "properties": {
+          "for": {
+            "description": "The names of the services that use it; empty for a shared variable.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "What its answer is given under.",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "secret",
+          "for"
+        ],
+        "type": "object"
+      },
+      "ProjectTemplateService": {
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "template": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
       "PromoteStandbyRequest": {
         "properties": {
           "confirmName": {
@@ -30691,6 +31064,32 @@
         ],
         "type": "object"
       },
+      "SaveTemplateRequest": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "environmentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateChoice"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "environmentId",
+          "name",
+          "values"
+        ],
+        "type": "object"
+      },
       "ScaleConfig": {
         "properties": {
           "concurrency": {
@@ -32506,6 +32905,102 @@
         ],
         "type": "object"
       },
+      "TemplateChoice": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "service": {
+            "description": "The service's slug; empty for a shared variable.",
+            "type": "string"
+          },
+          "use": {
+            "description": "keep saves the value, generate makes a new one of the same form each time, ask has it entered when the template is used.",
+            "enum": [
+              "keep",
+              "generate",
+              "ask"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "key",
+          "use"
+        ],
+        "type": "object"
+      },
+      "TemplateDraft": {
+        "properties": {
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectTemplateService"
+            },
+            "type": "array"
+          },
+          "values": {
+            "description": "The values to decide about. References to other variables are always kept and are not listed.",
+            "items": {
+              "$ref": "#/components/schemas/TemplateDraftValue"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "services",
+          "values"
+        ],
+        "type": "object"
+      },
+      "TemplateDraftValue": {
+        "properties": {
+          "places": {
+            "description": "The variables that hold it: more than one for a secret that several share.",
+            "items": {
+              "$ref": "#/components/schemas/TemplatePlace"
+            },
+            "type": "array"
+          },
+          "secret": {
+            "type": "boolean"
+          },
+          "suggested": {
+            "enum": [
+              "keep",
+              "generate",
+              "ask"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The value, unless it is secret.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "places",
+          "secret",
+          "suggested"
+        ],
+        "type": "object"
+      },
+      "TemplatePlace": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "service": {
+            "description": "The service's slug; empty for a shared variable.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "key"
+        ],
+        "type": "object"
+      },
       "TestChannelResponse": {
         "properties": {
           "durationMs": {
@@ -33108,6 +33603,23 @@
           "running",
           "services"
         ],
+        "type": "object"
+      },
+      "UseTemplateRequest": {
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A value for each of the template's asks, by its id. An empty one is an answer too.",
+            "type": "object"
+          },
+          "nodeId": {
+            "description": "The server the services run on from the start (GET /nodes), instead of the ones Servera picks.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "User": {

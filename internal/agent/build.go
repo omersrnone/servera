@@ -512,8 +512,8 @@ func platformConstraint(p specs.Platform) llb.ConstraintsOpt {
 }
 
 // fetchUpload downloads what the control plane keeps under id into a file in dir, which the caller
-// removes, and verifies its checksum.
-func (b *Builder) fetchUpload(ctx context.Context, id, wantSHA, dir string) (string, error) {
+// removes, and verifies its checksum. guarded refuses one that would fill the disk.
+func (b *Builder) fetchUpload(ctx context.Context, id, wantSHA, dir string, guarded bool) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.serverBase()+"/api/agent/uploads/"+id, nil)
 	if err != nil {
 		return "", err
@@ -532,12 +532,18 @@ func (b *Builder) fetchUpload(ctx context.Context, id, wantSHA, dir string) (str
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	room := &diskRoom{}
+	if guarded {
+		if room, err = newDiskRoom(func() (int64, bool) { return freeBytes(dir) }, resp.ContentLength); err != nil {
+			return "", err
+		}
+	}
 	tmp, err := os.CreateTemp(dir, "upload-*.tar.gz")
 	if err != nil {
 		return "", err
 	}
 	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(tmp, h), resp.Body)
+	_, err = io.Copy(io.MultiWriter(tmp, h), room.reader(resp.Body))
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
@@ -554,7 +560,7 @@ func (b *Builder) fetchUpload(ctx context.Context, id, wantSHA, dir string) (str
 // fetchArchive downloads an uploaded source archive from the control plane, verifies its
 // checksum and extracts it into dir. Paths are confined to dir.
 func (b *Builder) fetchArchive(ctx context.Context, id, wantSHA, dir string) (int, error) {
-	name, err := b.fetchUpload(ctx, id, wantSHA, b.WorkDir)
+	name, err := b.fetchUpload(ctx, id, wantSHA, b.WorkDir, false)
 	if err != nil {
 		return 0, err
 	}

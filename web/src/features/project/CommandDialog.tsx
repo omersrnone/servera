@@ -1,4 +1,4 @@
-import { useMutation, type UseMutationResult } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { CodeBlock } from '@/components/ui/CopyField'
 import { ErrorState } from '@/components/ui/EmptyState'
@@ -6,51 +6,58 @@ import { DialogCancel, DialogContent, DialogFooter, DialogRoot } from '@/compone
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { names } from '@/features/railway/whatComes'
 import { api, errorMessage } from '@/lib/api'
+import { keys } from '@/lib/queries'
 import type { MigrationEnv, UUID } from '@/lib/types'
-import { copies } from './migration'
+import { useNow } from '@/lib/useNow'
+import { commandOut, type Copying } from './migration'
 
 /**
  * Copies from Dokploy (ADR 0123): its databases are not open to the internet, so a person runs a command
  * on its server, which sends them here. How far it is stands in the steps of the move.
  */
-export function CommandDialog({ open, onOpenChange, projectId, env }: { open: boolean; onOpenChange: (open: boolean) => void; projectId: UUID; env: MigrationEnv }) {
-  const all = copies(env)
-  const failed = all.filter((d) => d.state === 'failed')
-  const wanted = failed.length > 0 ? all.filter((d) => failed.some((f) => f.serviceId === d.serviceId)) : all
+export function CommandDialog({ open, onOpenChange, projectId, env, data }: { open: boolean; onOpenChange: (open: boolean) => void; projectId: UUID; env: MigrationEnv; data: Copying[] }) {
+  const qc = useQueryClient()
   // Kept as it was asked for: what is copied meanwhile changes neither the list nor the command.
   const make = useMutation({
-    mutationFn: async (list: typeof all) => ({
+    mutationFn: async (list: Copying[]) => ({
       ...(await api.migrationCommand(projectId, env.environmentId, { serviceIds: [...new Set(list.map((d) => d.serviceId))] })),
-      what: names(list.map((d) => d.name), 5),
+      list,
     }),
+    // The steps wait for it from now on.
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.migration(projectId) }),
   })
   const change = (next: boolean) => {
     if (!next) make.reset()
     onOpenChange(next)
   }
   const made = make.data
+  const now = useNow(made ? 10_000 : null)
+  const old = !!made && now > Date.parse(made.expiresAt) && !commandOut(env, now)
+  const list = names((made?.list ?? data).map((d) => d.name), 5)
   return (
     <DialogRoot open={open} onOpenChange={change}>
       <DialogContent
         size="lg"
         title={made ? 'Run This on Dokploy’s Server' : 'Copy the Data from Dokploy?'}
         description={
-          made
-            ? `It sends ${made.what} here. It works once, within the hour.`
-            : `Replaces what is in ${names(wanted.map((d) => d.name), 5)} here. A backup of a service that runs is taken first. Nothing changes on Dokploy, and what is written there after the copy stays there.`
+          old
+            ? 'This command is too old by now.'
+            : made
+              ? `It sends ${list} here. It works once, within the hour.`
+              : `Replaces what is in ${list} here. A backup is taken first. Nothing changes on Dokploy, and what is written there after the copy stays there.${commandOut(env) ? ' The command made earlier stops working.' : ''}`
         }
       >
-        {made && <CodeBlock title="Command" code={made.command} wrap />}
+        {made && !old && <CodeBlock title="Command" code={made.command} wrap />}
         <DialogFooter>
-          {made ? (
+          {made && !old ? (
             <Button variant="primary" onClick={() => change(false)}>
               Done
             </Button>
           ) : (
             <>
               <DialogCancel />
-              <Button variant="primary" loading={make.isPending} onClick={() => make.mutate(wanted)}>
-                Make the Command
+              <Button variant="primary" loading={make.isPending} onClick={() => make.mutate(made?.list ?? data)}>
+                {old ? 'Make a New Command' : 'Make the Command'}
               </Button>
             </>
           )}

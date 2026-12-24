@@ -184,6 +184,10 @@ func TestAskingRoutesHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	member := f.person(t, "member@example.com", "member")
+	saved := &ProjectTemplate{ID: uuid.New(), Name: "Shop"}
+	if err := f.store.SaveProjectTemplate(ctx, f.project.WorkspaceID, saved); err != nil {
+		t.Fatal(err)
+	}
 	other, err := f.store.CreateWorkspace(ctx, f.owner.ID, "Agency")
 	if err != nil {
 		t.Fatal(err)
@@ -265,10 +269,11 @@ func TestAskingRoutesHold(t *testing.T) {
 			{project + "/environments/" + f.env.ID.String(), `{"confirmName":"production"}`, "delete the environment production of shop"},
 			{project + "/environments/" + f.staging.ID.String(), `{"confirmName":"staging"}`, "delete the environment staging of shop"},
 		},
-		"DELETE /projects/{projectID}":     {{project, `{"confirmName":"shop"}`, "delete the project shop"}},
-		"DELETE /workspaces/{workspaceID}": {{workspace, "", "delete the workspace"}},
-		"DELETE /nodes/{nodeID}":           {{"/nodes/" + f.deployment.NodeID.String(), "", "remove the server test-node"}},
-		"POST /backups/{backupID}/restore": {{"/backups/" + backup.ID.String() + "/restore", "", "restore a backup over postgres in shop / production"}},
+		"DELETE /projects/{projectID}":                            {{project, `{"confirmName":"shop"}`, "delete the project shop"}},
+		"DELETE /workspaces/{workspaceID}":                        {{workspace, "", "delete the workspace"}},
+		"DELETE /workspaces/{workspaceID}/templates/{templateID}": {{workspace + "/templates/" + saved.ID.String(), "", "delete the template Shop"}},
+		"DELETE /nodes/{nodeID}":                                  {{"/nodes/" + f.deployment.NodeID.String(), "", "remove the server test-node"}},
+		"POST /backups/{backupID}/restore":                        {{"/backups/" + backup.ID.String() + "/restore", "", "restore a backup over postgres in shop / production"}},
 		"POST /services/{serviceID}/import-data": {
 			{db + "/import-data" + env, `{"sourceUrl":"postgres://u:hunter2@old.example.com/app"}`, "copy another database over postgres in shop / production"}},
 		"POST /services/{serviceID}/bucket/restore": {{"/services/" + f.bucket.ID.String() + "/bucket/restore" + env, "", "restore the copy kept elsewhere over assets in shop / production"}},

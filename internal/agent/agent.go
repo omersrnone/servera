@@ -130,6 +130,7 @@ func New(cfg Config, log *slog.Logger) (*Agent, error) {
 			return nil, err
 		}
 	}
+	dropMoved(cfg.DataDir)
 	priv, pub, err := meshKeys(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("mesh keys: %w", err)
@@ -692,10 +693,11 @@ func (a *Agent) handleRequest(ctx context.Context, cancel context.CancelFunc, co
 				break
 			}
 			var file string
-			if file, err = a.builder.fetchUpload(ctx, p.Upload.ID, p.Upload.SHA256, a.cfg.DataDir+"/backups"); err == nil {
+			if file, err = a.fetchMoved(ctx, p.Upload); err == nil {
 				data, err = a.runtime.LoadDump(ctx, file, p)
 				_ = os.Remove(file)
 			}
+			err = ofACopy(err)
 		}
 	case protocol.RequestStartUpgrade:
 		var p protocol.StartUpgradeRequest
@@ -774,13 +776,17 @@ func (a *Agent) handleRequest(ctx context.Context, cancel context.CancelFunc, co
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			if p.Upload != nil {
 				var file string
-				if file, err = a.builder.fetchUpload(ctx, p.Upload.ID, p.Upload.SHA256, a.cfg.DataDir+"/backups"); err != nil {
+				if file, err = a.fetchMoved(ctx, p.Upload); err != nil {
+					err = ofACopy(err)
 					break
 				}
 				defer os.Remove(file)
 				p.Location, p.SHA256 = filepath.Base(file), p.Upload.SHA256
 			}
 			err = a.runtime.VolumeRestore(ctx, a.cfg.DataDir+"/backups", a.cfg.AgentImage, p)
+			if p.Upload != nil {
+				err = ofACopy(err)
+			}
 		}
 	case protocol.RequestBinlogShip:
 		var p protocol.BinlogShipRequest

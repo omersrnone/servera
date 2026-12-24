@@ -5,10 +5,12 @@ import { BackArrow } from '@/components/ui/BackArrow'
 import { errorMessage } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useDialog } from '@/lib/dialog'
+import type { ProjectTemplate } from '@/lib/types'
 import { useMediaQuery } from '@/lib/mediaQuery'
 import { pluralize } from '@/lib/format'
 import { staying } from './arrive'
 import { runLine } from './dockerRun'
+import { AskedValuesDialog } from './AskedValuesDialog'
 import { MethodMenu } from './MethodMenu'
 import { NameProjectDialog } from './NameProjectDialog'
 import { OnlyLooking } from './OnlyLooking'
@@ -113,6 +115,7 @@ function Surface({ place, page = false, dialog = false, trip, onDone, onLeave, c
     return true
   }
 
+  const [asking, ask] = useState<ProjectTemplate>()
   const naming = useDialog()
   const world = useWorld({
     step: frame.step,
@@ -124,6 +127,7 @@ function Surface({ place, page = false, dialog = false, trip, onDone, onLeave, c
     settle: steps.settle,
     still,
     chooseFile: () => chooser.current?.click(),
+    ask,
     nameProject: naming.show,
     done: onDone,
   })
@@ -286,6 +290,14 @@ function Surface({ place, page = false, dialog = false, trip, onDone, onLeave, c
           </div>
         </div>
       </div>
+      <AskedValuesDialog
+        template={asking}
+        create={world.create.saved}
+        onClose={() => {
+          turn() // as for a name below
+          ask(undefined)
+        }}
+      />
       <input
         ref={chooser}
         type="file"

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-10); built as a beta (2026-12-10); tested on real servers
   (2026-12-10, section 5e), for 72 hours (2026-12-21) and under the simulation's faults (2026-12-24,
-  section 5f); still a beta until 12 more hours under load on the code of section 5f
+  section 5f); still a beta until 12 more hours under load on the code of section 5g
 - **Date:** 2026-12-10
 
 ## Context
@@ -427,6 +427,22 @@ up to 125 s at 150 ms. Three defects, fixed as section 5c says under *On slow li
 
 What this does not test: a whole virtual machine paused, with its clocks (here the kernel, Docker and
 SSH went on), and loss on the agents' connections to the control plane, which do not use the mesh.
+
+### 5g. The second soak: two databases on one server
+
+`scripts/takeover-soak-test.sh` again (2026-12-24), on the code of section 5f, with a second protected
+database on the control plane's server. 47 rounds were clean (160,704 acknowledged commits checked); the
+48th, a power cut of the server that held the control plane and both databases, ended in a takeover that
+should not have happened. All 4,508 commits acknowledged around it were there, and one server ran the
+database.
+
+The guards of all primaries on a server stop and start their databases at the same moment, and each writes
+down what is fenced, in one file. Two wrote the same temporary file at once. The one that lost, while its
+database was being freed, never took up its guard again: the database ran, no voter heard of it, and once
+the lease was over its standby took over, as the protocol says. The writes now go one after the other, a
+database that cannot be written down as free stays stopped, and its guard tries again
+(`TestTakeoverFencesAtOnce`). The register kept both properties throughout: this was availability, not
+safety. The 12 hours start over on this code.
 
 ## How it is tested (before it is called done)
 

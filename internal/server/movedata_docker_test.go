@@ -66,6 +66,13 @@ func TestMoveDataDocker(t *testing.T) {
 			my + ` "create table shop.users(id int primary key, name varchar(20)); insert into shop.users values (1, 'ğ'), (2, 'b'); create database other; create table other.t(x blob); insert into other.t values (x'00ff'); create role readers; grant select on shop.* to readers; create user 'it''s me'@'%' identified by 'r'; grant readers to 'it''s me'@'%'; set default role readers to 'it''s me'@'%'; grant process, set_user_id on *.* to 'it''s me'@'%'; create user old@'%' identified with mysql_native_password by 'r'; grant select on other.* to shop@'%'"`,
 			my + ` 'create table app.old(x int)'`,
 			my + ` "select concat((select count(*) from shop.users), (select hex(x) from other.t), (select count(*) from information_schema.schemata where schema_name = 'app'))"; ` + asOther + ` -u "it's me" -e 'select count(*) from shop.users'; MYSQL_PWD=here mysql -h 127.0.0.1 -u shop -N -B -e 'select count(*) from other.t'`, "200FF0\n2\n1"},
+		// Its trigger is written with a mode that MySQL 8 refuses. There is an image for amd64 only.
+		{"mysql57", dbengine.MySQL,
+			[]string{"-e", "MYSQL_ROOT_PASSWORD=a", "-e", "MYSQL_DATABASE=shop", "mysql:5.7"},
+			[]string{"-e", "MYSQL_ROOT_PASSWORD=new", "-e", "MYSQL_DATABASE=app", "mysql:8.4"},
+			my + ` 'select 1' -h 127.0.0.1`,
+			my + ` "create table shop.users(id int primary key, seen int); create trigger shop.look before insert on shop.users for each row set new.seen = 7; insert into shop.users(id) values (1), (2)"`, `true`,
+			my + ` "insert into shop.users(id) values (3); select sum(seen) from shop.users"`, "21"},
 		{"mariadb", dbengine.MySQL,
 			[]string{"-e", "MARIADB_ROOT_PASSWORD=a", "-e", "MARIADB_DATABASE=shop", "-e", "MARIADB_USER=shop", "-e", "MARIADB_PASSWORD=s", "mariadb:11"},
 			[]string{"-e", "MYSQL_ROOT_PASSWORD=new", "-e", "MYSQL_DATABASE=shop", "-e", "MYSQL_USER=shop", "-e", "MYSQL_PASSWORD=here", "mariadb:11"},
@@ -136,7 +143,7 @@ func TestMoveDataDocker(t *testing.T) {
 					var req protocol.VolumeRestoreRequest
 					_ = json.Unmarshal(payload, &req)
 					req.Location, req.SHA256 = req.Upload.ID+".tar.gz", req.Upload.SHA256
-					return struct{}{}, rt.VolumeRestore(context.Background(), f.s.uploadDir(), image, req)
+					return struct{}{}, rt.VolumeRestore(context.Background(), f.s.moveDir(), image, req)
 				}
 				return struct{}{}, nil
 			})
@@ -152,7 +159,7 @@ func TestMoveDataDocker(t *testing.T) {
 			}
 			docker("volume", "create", f.volume.DockerName())
 			mf := &moveFixture{keptFixture: f}
-			out, err := exec.Command("bash", "-c", strings.Replace(f.moveCommandLine(t), "sudo ", "", 1)).CombinedOutput()
+			out, err := exec.Command("bash", "-c", f.moveCommandLine(t)).CombinedOutput()
 			t.Logf("%s", out)
 			if err != nil {
 				t.Errorf("the command: %v", err)

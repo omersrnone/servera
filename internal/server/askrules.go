@@ -444,7 +444,11 @@ func askMigrationCopy(s *Server, r *http.Request) (*question, error) {
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
-	return s.copiesAgain(r, m, envID, in.ServiceID, "copy the data from Railway again over %s")
+	var only []uuid.UUID
+	if in.ServiceID != nil {
+		only = []uuid.UUID{*in.ServiceID}
+	}
+	return s.copiesAgain(r, m, envID, only, "copy the data from Railway again over %s")
 }
 
 func askMigrationCommand(s *Server, r *http.Request) (*question, error) {
@@ -452,7 +456,11 @@ func askMigrationCommand(s *Server, r *http.Request) (*question, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.copiesAgain(r, m, envID, nil, "copy the data from Dokploy again over %s")
+	var in migrationCommandRequest
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	return s.copiesAgain(r, m, envID, in.ServiceIDs, "copy the data from Dokploy again over %s")
 }
 
 func askCutover(s *Server, r *http.Request) (*question, error) {
@@ -463,9 +471,9 @@ func askCutover(s *Server, r *http.Request) (*question, error) {
 	return s.copiesAgain(r, m, envID, nil, "move %s from "+sourceNames[m.Source]+" to Servera")
 }
 
-// copiesAgain asks before a move copies its databases once more, over what was written
-// here since the last time.
-func (s *Server) copiesAgain(r *http.Request, m *Migration, envID uuid.UUID, only *uuid.UUID, what string) (*question, error) {
+// copiesAgain asks before a move copies its databases and volumes once more, all of them or only some
+// services', over what was written here since the last time.
+func (s *Server) copiesAgain(r *http.Request, m *Migration, envID uuid.UUID, only []uuid.UUID, what string) (*question, error) {
 	ctx := r.Context()
 	menv := m.env(envID)
 	if menv == nil {
@@ -479,17 +487,35 @@ func (s *Server) copiesAgain(r *http.Request, m *Migration, envID uuid.UUID, onl
 	if err != nil {
 		return nil, err
 	}
-	var full []Service
+	var full []dataAt
 	for _, ms := range menv.Services {
-		if ms.Engine == "" || only != nil && *only != ms.ServiceID {
+		if len(only) > 0 && !slices.Contains(only, ms.ServiceID) {
 			continue
 		}
 		i := slices.IndexFunc(services, func(sv Service) bool { return sv.ID == ms.ServiceID })
 		if i < 0 {
 			continue
 		}
-		if !s.databaseHolds(ctx, services[i], env).empty {
-			full = append(full, services[i])
+		if ms.Engine != "" && !s.databaseHolds(ctx, services[i], env).empty {
+			full = append(full, dataAt{services[i], env, services[i].Name})
+			continue
+		}
+		if len(ms.Volumes) == 0 {
+			continue
+		}
+		// A volume that never had a server holds nothing.
+		vols, err := s.store.ServiceVolumes(ctx, ms.ServiceID, envID)
+		if err != nil {
+			return nil, err
+		}
+		var at []string
+		for _, p := range ms.Volumes {
+			if v := volumeAt(vols, p); v != nil && v.NodeID != nil {
+				at = append(at, p)
+			}
+		}
+		if len(at) > 0 {
+			full = append(full, dataAt{services[i], env, services[i].Name + " (" + strings.Join(at, ", ") + ")"})
 		}
 	}
 	if len(full) == 0 {
@@ -499,8 +525,12 @@ func (s *Server) copiesAgain(r *http.Request, m *Migration, envID uuid.UUID, onl
 	if err != nil {
 		return nil, err
 	}
-	return inProject(m.ProjectID, &env.ID, only, routeAccess(r), fmt.Sprintf(what, where), func(ctx context.Context) []string {
-		return append(s.dataIn(ctx, inEnv(full, env)), "What was written here since the last copy is written over", "What is there now is backed up first")
+	var service *uuid.UUID
+	if len(only) == 1 {
+		service = &only[0]
+	}
+	return inProject(m.ProjectID, &env.ID, service, routeAccess(r), fmt.Sprintf(what, where), func(ctx context.Context) []string {
+		return append(s.dataIn(ctx, full), "What was written here since the last copy is written over", "What is there now is backed up first")
 	}), nil
 }
 

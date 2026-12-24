@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/moby/moby/client"
@@ -40,8 +41,8 @@ q="` + dbengine.PostgresCounts + `"
 t -X -At -F "$(printf '\t-1\t')" -c "$q" 2>/dev/null | sed 's/^/count\t/' || true
 `
 
-// As mysqlImportScript: "loading" says that the database is touched, and the load stays out of the
-// binary log. The accounts go in after the data, each on its own (dbengine.MySQLAccounts).
+// As mysqlImportScript: "loading" says that the database is touched, here and in those below, and the load
+// stays out of the binary log. The accounts go in after the data, each on its own (dbengine.MySQLAccounts).
 const mysqlLoadScript = `set -e -o pipefail
 ` + mysqlTools + `
 tgt() { MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" --protocol=TCP -h 127.0.0.1 -u root "$@"; }
@@ -62,6 +63,7 @@ if [ -n "$uq" ] && [ "$uq" != NULL ]; then tgt -N -B -r -e "$uq" 2>/dev/null | s
 // The accounts come along but for its own, as in mongoImportScript. An image before 5.0 has no mongosh to
 // take them over with: there they stay out, and dbengine.Dump names them.
 const mongoLoadScript = `set -e -o pipefail
+echo loading
 command -v mongosh >/dev/null || exec mongorestore --archive --gzip --drop --nsExclude 'admin.*' ` + mongoRoot + `
 code=0
 mongorestore --archive --gzip ` + mongoSetAccountsAside + mongoTakeAccounts + `js='` + dbengine.MongoCounts + `'
@@ -81,6 +83,7 @@ until [ "$("$cli" -h 127.0.0.1 -p 6399 ping 2>/dev/null)" = PONG ]; do
   kill -0 "$pid" 2>/dev/null || { tail -n 2 "$d/log" >&2; exit 1; }
   sleep 1
 done
+echo loading
 ( ` + redisImportScript + `)
 `
 
@@ -95,12 +98,7 @@ func (r *Runtime) LoadDump(ctx context.Context, file string, req protocol.Import
 		return nil, err
 	}
 	defer f.Close()
-	untouched := func(err error) error {
-		if req.Engine == dbengine.MySQL {
-			return errors.New(protocol.ImportUntouched + err.Error())
-		}
-		return err
-	}
+	untouched := func(err error) error { return errors.New(protocol.ImportUntouched + err.Error()) }
 	room, err := r.roomFor(ctx, req.Container, dataDirs[req.Engine], fileSize(f))
 	if err != nil {
 		return nil, untouched(err)
@@ -125,6 +123,35 @@ func (r *Runtime) LoadDump(ctx context.Context, file string, req protocol.Import
 		return nil, err
 	}
 	return &protocol.ImportDBResult{Counts: parseImportCounts(stdout.String()), Warnings: parseImportWarnings(stdout.String())}, nil
+}
+
+// fetchMoved downloads what a move brings, if the disk has room for it; the caller removes it. A failure
+// leaves what is here as it was.
+func (a *Agent) fetchMoved(ctx context.Context, up *protocol.Upload) (string, error) {
+	file, err := a.builder.fetchUpload(ctx, up.ID, up.SHA256, a.cfg.DataDir+"/backups", true)
+	if err != nil {
+		return "", errors.New(protocol.ImportUntouched + err.Error())
+	}
+	return file, nil
+}
+
+// dropMoved removes what an agent that was stopped had downloaded for a move: whole databases, that nobody
+// asks for again.
+func dropMoved(dataDir string) {
+	left, _ := filepath.Glob(filepath.Join(dataDir, "backups", "upload-*.tar.gz"))
+	for _, file := range left {
+		_ = os.Remove(file)
+	}
+}
+
+var copyWords = strings.NewReplacer("the backup", "the copy", "the restore", "the copy", "restore again", "copy again")
+
+// ofACopy words an error of a restore for a move, which does the same with a copy from elsewhere.
+func ofACopy(err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(copyWords.Replace(err.Error()))
 }
 
 func tail(s string, n int) string { return s[max(0, len(s)-n):] }

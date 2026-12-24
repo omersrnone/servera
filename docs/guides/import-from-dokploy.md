@@ -77,7 +77,7 @@ It starts off when a domain has to be changed by hand, as the site would be down
 
 A project without a domain of its own has no switch: copy its data instead.
 
-### Copy the data first
+### Copy the data
 
 The switch copies the data by itself. To try the project here with its data before that, choose **⋯ → Copy the
 Data First…**, which makes a command. Run it on the server that Dokploy runs on, as root or with `sudo`. It
@@ -85,9 +85,13 @@ sends every database and every volume of the environment here over HTTPS
 ([ADR 0123](../adr/0123-copying-data-from-dokploy.md)):
 
 - **Nothing changes on Dokploy**: nothing is stopped there, and no port is opened.
-- **It replaces what is here.** What a running service holds is backed up first.
-- **The command works once, within the hour.** After a failure, **Try Again…** makes a new one for the
-  services that are missing.
+- **It replaces what is here.** That is backed up first, also the volume of a stopped app. If a database
+  fails halfway, [restore that backup](backups.md).
+- **The command works once, within the hour.** It is used up when the first data arrives. After a failure,
+  **Try Again…** makes a new one for the services that are missing, also those that an earlier command had
+  brought and this one did not get to.
+- **A connection that breaks is tried again** for about two minutes. If you stop the command, or close its
+  terminal, what it was sending has failed. A new command ends the one before.
 - Databases that you only imported are started for it. Apps are not, so with **Import Without Deploying** an
   app finds its data the first time it starts.
 - The panel shows how far it is, and whether both sides hold as many rows. Each service's deploy log has the
@@ -96,7 +100,9 @@ sends every database and every volume of the environment here over HTTPS
 What is written on Dokploy after the copy stays there, until the switch copies once more.
 
 Dokploy's server needs `curl` and GNU `tar`, and room for 48 MB in `/tmp`. Servera's own server needs room for
-the largest database or volume, compressed; with less than 2 GB free it takes nothing in.
+the largest database or volume, compressed; with less than 2 GB free it takes nothing in. The server that the
+service runs on needs the same again, and room for the data and the backup of what it replaces. If Servera
+has only one server, that server needs all of it.
 
 These need your eye:
 
@@ -169,8 +175,9 @@ What comes over names each of these on the service it belongs to:
 - `POST /api/v1/import/dokploy {url, key, projectId, environmentIds?, withoutServices?, withoutDomains?, deploy?, workspaceId?}`
   makes the project. `"deploy": false` only creates it.
 - `GET /api/v1/projects/{id}/migration` and `POST …/migration/finish` are the same as for a
-  [move from Railway](import-from-railway.md).
-- `POST …/migration/command?environment= {serviceIds?}` makes the command that copies the data.
+  [move from Railway](import-from-railway.md). Finishing answers 409 while data comes in.
+- `POST …/migration/command?environment= {serviceIds?}` makes the command that copies the data. Until all of it
+  has ended, the environment's `command` in `GET …/migration` says since when and until when it is waited for.
 - `GET|POST …/migration/cutover?environment=` (`{pause, skipCopy?, hashes, token}`, where `token` is the key)
   shows and starts the switch. It waits until the command of `…/migration/command` has run.
 - `POST …/migration/move-back?environment= {token}` undoes it, or ends one that still waits or copies.

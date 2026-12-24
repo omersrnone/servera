@@ -493,7 +493,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	invs, err := s.store.OpenInvitesFor(r.Context(), u.ID, u.Email)
+	invs, err := s.openInvites(r.Context(), u)
 	if err != nil {
 		s.fail(w, err)
 		return

@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowLeftRight, ArrowUpRight, Check, ChevronDown, ChevronRight, DatabaseZap, Ellipsis, ExternalLink } from 'lucide-react'
+import { ArrowLeftRight, ArrowUpRight, Check, ChevronDown, ChevronRight, DatabaseZap, Ellipsis, ExternalLink, SquareTerminal } from 'lucide-react'
 import { Fragment, useId, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/Button'
 import { DrawnCheck } from '@/components/ui/DoneButton'
@@ -18,7 +18,7 @@ import { useMigration } from '@/lib/queries'
 import type { CanvasService, Environment, Migration, MigrationEnv, UUID } from '@/lib/types'
 import { useNow } from '@/lib/useNow'
 import { CommandDialog, SwitchCommandDialog } from './CommandDialog'
-import { canMoveBack, copies, customDomains, envOf, health, leftByHand, readMove, rememberStepsOpen, stepsOpen, withoutProxy, type Moving, type Step } from './migration'
+import { canMoveBack, customDomains, envOf, health, leftByHand, missing, readMove, rememberStepsOpen, startedEmpty, stepsOpen, withoutProxy, type Moving, type Step } from './migration'
 import { CopyQuestion, FinishQuestion, MoveBackQuestion } from './MoveQuestions'
 import { SwitchDialog } from './SwitchDialog'
 import { useCopyData, useMoveChange, useMoveRights } from './useMove'
@@ -37,12 +37,13 @@ interface Props {
 export function MigrationPanel(props: Props) {
   const m = useMigration(props.projectId).data
   const env = envOf(m, props.environment.id)
+  useNow(env?.command ? 30_000 : null) // a command is waited for only so long
   const move = env && readMove(env, props.services, undefined, m?.source)
   if (!m || m.finishedAt || !env || !move) return null
   return <Steps key={props.projectId} {...props} m={m} env={env} move={move} />
 }
 
-type Asking = 'switch' | 'run' | 'copy' | 'back' | 'finish'
+type Asking = 'switch' | 'run' | 'copy' | 'again' | 'back' | 'finish'
 
 function Steps({ projectId, environment, services, onSelect, m, env, move }: Props & { m: Migration; env: MigrationEnv; move: Moving }) {
   const [open, setOpen] = useState(() => stepsOpen(projectId))
@@ -50,7 +51,7 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
   const list = useId()
   const title = useRef<HTMLButtonElement>(null)
   const rights = useMoveRights()
-  const { steps, now, done, tone } = move
+  const { steps, now, done, tone, data } = move
   const co = env.cutover
   const fold = (next: boolean) => {
     setOpen(next)
@@ -75,16 +76,23 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
   const switched = steps.some((s) => s.id === 'switch' && s.state === 'done')
   const domains = customDomains(env, services)
   const { name: from } = SOURCES[m.source]
+  const dokploy = m.source === 'dokploy'
+  const empty = dokploy ? startedEmpty(env, services) : []
   const there = m.source === 'railway' ? `https://railway.com/project/${encodeURIComponent(m.sourceProjectId)}/settings` : m.sourceUrl!
 
   const details: Record<Step['id'], ReactNode> = {
     import: null,
-    data: <Data projectId={projectId} m={m} env={env} onSelect={onSelect} onAsk={ask('copy')} onStarted={started} />,
+    data: <Data projectId={projectId} m={m} env={env} move={move} onSelect={onSelect} onAsk={ask('copy')} onStarted={started} />,
     services: <Services env={env} environment={environment} services={services} />,
     switch: <SwitchStep env={env} environment={environment} services={services} from={from} projectId={projectId} onSwitch={ask('switch')} onBack={ask('back')} onCommand={showCommand} />,
     finish: (
       <>
         <ProxyOff env={env} environment={environment} services={services} />
+        {empty.length > 0 && (
+          <p className="mb-2">
+            {names(empty.map((s) => s.service.name), 4)} started without {empty.length > 1 ? 'their' : 'its'} data: copy it yourself, or import the project again
+          </p>
+        )}
         <p>
           Once {m.environments.length > 1 ? 'every environment' : 'everything'} works here, remove <Ext href={there}>{m.sourceProjectName}</Ext> on {from}
           {m.source === 'railway' && ' so that it stops billing'}
@@ -113,9 +121,15 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
         Switch Now…
       </MenuItem>
     ),
-    rights.manages && !acting && !switched && copies(env).length > 0 && now.id !== 'data' && (
-      <MenuItem key="copy" icon={<DatabaseZap />} onSelect={ask('copy')}>
-        {copies(env).some((d) => d.state !== 'none') ? 'Copy the Data Again…' : 'Copy the Data First…'}
+    // The step has no button while something runs, though its command may have been broken off.
+    rights.manages && !acting && dokploy && data.some((d) => d.state === 'running') && (
+      <MenuItem key="command" icon={<SquareTerminal />} onSelect={ask('copy')}>
+        New Command…
+      </MenuItem>
+    ),
+    rights.manages && !acting && !switched && data.length > 0 && (now.id !== 'data' || (dokploy && data.some((d) => d.state === 'done'))) && (
+      <MenuItem key="copy" icon={<DatabaseZap />} onSelect={ask(dokploy ? 'again' : 'copy')}>
+        {data.some((d) => d.state !== 'none') ? 'Copy the Data Again…' : 'Copy the Data First…'}
       </MenuItem>
     ),
     now.id !== 'finish' && (
@@ -198,7 +212,14 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
 
       <SwitchDialog {...about} {...question('switch')} environment={environment} several={m.environments.length > 1} leads={domains.length > 0} onCommand={showCommand} />
       <SwitchCommandDialog {...question('run')} command={command} pauses={!!co?.pause} />
-      {m.source === 'dokploy' ? <CommandDialog {...question('copy')} projectId={projectId} env={env} /> : <CopyQuestion {...about} {...question('copy')} />}
+      {dokploy ? (
+        <>
+          <CommandDialog {...question('copy')} projectId={projectId} env={env} data={missing(data)} />
+          <CommandDialog {...question('again')} projectId={projectId} env={env} data={data} />
+        </>
+      ) : (
+        <CopyQuestion {...about} {...question('copy')} />
+      )}
       <MoveBackQuestion {...about} {...question('back')} />
       <FinishQuestion {...about} {...question('finish')} elsewhere={domains.flatMap((d) => (d.here ? [] : [d.hostname]))} />
     </section>
@@ -300,9 +321,9 @@ function Part({ state, tone, name, value, note, onPress }: { state: Step['state'
 const partState = { none: 'later', pending: 'later', skipped: 'later', running: 'now', failed: 'now', done: 'done' } as const
 const partTone = (state: keyof typeof partState) => (state === 'failed' ? 'danger' : 'warning')
 
-function Data({ projectId, m, env, onSelect, onAsk, onStarted }: { projectId: UUID; m: Migration; env: MigrationEnv; onSelect: (id: UUID) => void; onAsk: () => void; onStarted: () => void }) {
+function Data({ projectId, m, env, move, onSelect, onAsk, onStarted }: { projectId: UUID; m: Migration; env: MigrationEnv; move: Moving; onSelect: (id: UUID) => void; onAsk: () => void; onStarted: () => void }) {
   const { manages } = useMoveRights()
-  const all = copies(env)
+  const all = move.data
   const failed = all.filter((d) => d.state === 'failed')
   const running = all.some((d) => d.state === 'running')
   const copy = useCopyData(projectId, env, onStarted)
@@ -313,10 +334,11 @@ function Data({ projectId, m, env, onSelect, onAsk, onStarted }: { projectId: UU
   const here = all.filter((d) => d.state === 'done').length
   const together = all.length > 5 && here > 1
   const none = all.every((d) => d.state === 'none')
+  const waiting = move.waiting && !running && failed.length === 0
   return (
     <>
       {none ? (
-        <p>{names(all.map((d) => d.name), 4)}</p>
+        !waiting && <p>{names(all.map((d) => d.name), 4)}</p>
       ) : (
         <ul>
           {all.filter((d) => !together || d.state !== 'done').map((d) => (
@@ -333,10 +355,11 @@ function Data({ projectId, m, env, onSelect, onAsk, onStarted }: { projectId: UU
           {together && <Part name={`${here} copied`} state="done" />}
         </ul>
       )}
+      {waiting && <p>Waiting for the command on Dokploy’s server</p>}
       {manages && !running && (
         <Actions>
-          <Button size="sm" variant="primary" loading={copy.isPending} onClick={start}>
-            {(failed.length > 0 ? 'Try Again' : 'Copy') + (m.source === 'dokploy' ? '…' : '')}
+          <Button size="sm" variant={waiting ? 'secondary' : 'primary'} loading={copy.isPending} onClick={start}>
+            {(waiting ? 'New Command' : failed.length > 0 ? 'Try Again' : 'Copy') + (m.source === 'dokploy' ? '…' : '')}
           </Button>
         </Actions>
       )}

@@ -107,6 +107,8 @@ func newSealedFixture(t *testing.T) sealedFixture {
 	git, err := st.CreateGitConnection(ctx, GitConnection{Kind: "gitea", Name: "git", BaseURL: "https://git.example.com", Account: "a", token: "a Git token"})
 	must(err)
 	must(st.saveGitHook(ctx, git.ID, gitHook{repo: "a/b", hookID: "1", secret: "a hook's secret"}))
+	template := &ProjectTemplate{ID: ids.New(), Name: "a template", content: templateContent{Services: []templateService{{Name: "a saved service"}}}}
+	must(st.SaveProjectTemplate(ctx, workspace, template))
 	registry, err := st.SaveRegistryCredential(ctx, RegistryCredential{Registry: "ghcr.io", Username: "a", workspaceID: workspace, secret: "a registry's token"})
 	must(err)
 	provider := SignInProvider{ID: ids.New(), Kind: "oidc", Name: "sso", AllowedDomains: []string{}, JoinRole: "member"}
@@ -176,6 +178,9 @@ func newSealedFixture(t *testing.T) sealedFixture {
 		r, err := st.GetRegistryCredential(ctx, workspace, registry.ID)
 		must(err)
 		out["registry"] = r.secret
+		saved, err := st.GetProjectTemplate(ctx, workspace, template.ID)
+		must(err)
+		out["template"] = saved.content.Services[0].Name
 		sso, err := st.SignInProvider(ctx, provider.ID)
 		must(err)
 		out["provider"] = sso.secret
@@ -210,7 +215,7 @@ func TestEverySealedColumnIsKnown(t *testing.T) {
 	st := newTestStore(t)
 	plain := map[string]bool{ // hashes, public keys, pictures, code
 		"workspaces.logo": true, "projects.logo": true, "users.avatar": true, "code_bundles.archive": true,
-		"sessions.id_hash": true, "api_tokens.token_hash": true, "nodes.token_hash": true, "workspace_invites.token_hash": true,
+		"sessions.id_hash": true, "api_tokens.token_hash": true, "nodes.token_hash": true, "workspace_invites.token_hash": true, "workspace_invites.mail_token_hash": true,
 		"device_pairings.code_hash": true, "recovery_codes.code_hash": true, "sign_in_providers.scim_token_hash": true,
 		"passkeys.credential_id": true, "passkeys.public_key": true, "device_notifications.public_key": true,
 	}

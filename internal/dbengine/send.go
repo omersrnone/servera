@@ -11,6 +11,13 @@ const (
 	MongoCounts = `db.getMongo().getDBNames().filter(function (d) { return ["admin", "local", "config"].indexOf(d) < 0 }).forEach(function (d) { var x = db.getSiblingDB(d); x.getCollectionNames().filter(function (c) { return c.indexOf("system.") !== 0 }).forEach(function (c) { print(d + "." + c + "\t" + x.getCollection(c).countDocuments({})) }) })`
 )
 
+// PostgresRoles is the rest of a pipe that takes roles over from what pg_dumpall wrote: CREATE ROLE only
+// where the role is missing. A membership is granted by the connecting user: who granted it on the source
+// may be no superuser here, or not exist.
+const PostgresRoles = `grep -E '^(CREATE ROLE|ALTER ROLE|GRANT|COMMENT ON ROLE)' \
+  | sed -E -e 's/^CREATE ROLE (.*);$/DO $$BEGIN CREATE ROLE \1; EXCEPTION WHEN duplicate_object THEN NULL; END$$;/' \
+    -e 's/^(GRANT .*) GRANTED BY ("([^"]|"")*"|[^" ;]+);$/\1;/'`
+
 // Dump is a script for a shell in the container of a database that runs somewhere else, with the
 // variables of its official image: it writes all of the data to stdout, for the agent's LoadDump, and
 // then on stderr what the data was, beside what its tools say, in lines of "count<TAB>name<TAB>number" and
@@ -37,14 +44,17 @@ export PGPASSWORD="${POSTGRES_PASSWORD:-}"
 u="${POSTGRES_USER:-postgres}"; d="${POSTGRES_DB:-$u}"
 roles=$(pg_dumpall -U "$u" -l "$d" --roles-only 2>/dev/null || true)
 own=""; if [ -z "$roles" ]; then own="--no-owner --no-privileges"; fi
-roles=$(printf '%s\n' "$roles" | grep -v -E "^(CREATE|ALTER) ROLE \"?$u\"?( |;)" | grep -E '^(CREATE ROLE|ALTER ROLE|GRANT|COMMENT ON ROLE)' \
-  | sed -E 's/^CREATE ROLE (.*);$/DO $$BEGIN CREATE ROLE \1; EXCEPTION WHEN duplicate_object THEN NULL; END$$;/' || true)
+roles=$(printf '%s\n' "$roles" | grep -v -E "^(CREATE|ALTER) ROLE \"?$u\"?( |;)" | ` + PostgresRoles + ` || true)
 { printf '%s\n' "$roles"; pg_dump -U "$u" -d "$d" --format=plain $own; } | gzip -1
 q="` + PostgresCounts + `"
 { PGOPTIONS='-c statement_timeout=300000' psql -U "$u" -d "$d" -X -At -F "$(printf '\t')" -c "$q" | sed 's/^/count\t/'
   psql -U "$u" -d "$d" -X -At -c "select 'warn' || chr(9) || 'Other databases on the same server do not come over: ' || string_agg(datname, ', ' order by datname) from pg_database where not datistemplate and datname <> 'postgres' and datname <> current_database() having count(*) > 0"
 } >&2 2>/dev/null || true
 `
+
+// mysqlModes leaves out of a dump the one mode that MySQL 5.7 has by default and writes before each
+// trigger, routine and event, and that MySQL 8 refuses.
+const mysqlModes = `LC_ALL=C sed -E '/^\/\*!50003 SET sql_mode /{s/,NO_AUTO_CREATE_USER//;s/NO_AUTO_CREATE_USER,?//;}'`
 
 // MySQLAccounts is the line of a dump after which the accounts come. A version that does not know how one
 // signs in must not lose the data over it, so the agent loads them apart, each on its own.
@@ -102,7 +112,7 @@ accounts() {
   done <<<"$roles"$'\n'"$names"
   printf '%s\n' "${later[@]}"
 }
-{ "$MYSQLDUMP" -u root --single-transaction --routines --triggers --events --hex-blob --max-allowed-packet=1G "${gtid[@]}" --databases "${dbs[@]}"; accounts || true; } | gzip -1
+{ "$MYSQLDUMP" -u root --single-transaction --routines --triggers --events --hex-blob --max-allowed-packet=1G "${gtid[@]}" --databases "${dbs[@]}" | ` + mysqlModes + `; accounts || true; } | gzip -1
 q="` + MySQLCounts + `"
 { uq=$(ask "$q"); if [ -n "$uq" ] && [ "$uq" != NULL ]; then ask "$uq" | sed 's/^/count\t/'; fi
 } >&2 2>/dev/null || true

@@ -770,11 +770,8 @@ t() { PGOPTIONS='-c client_min_messages=warning' psql -h 127.0.0.1 -U "$POSTGRES
 roles=$(pg_dumpall -d "$SOURCE_URL" --roles-only 2>/dev/null || pg_dumpall -d "$SOURCE_URL" --roles-only --no-role-passwords 2>/dev/null || true)
 own=""
 if [ -z "$roles" ]; then own="--no-owner --no-privileges"; fi
-# Every role but the connecting one; CREATE ROLE only where the role is missing. A membership is
-# granted by the connecting user: who granted it on the source may be no superuser here, or not exist.
-roles=$(printf '%s\n' "$roles" | grep -v -E "^(CREATE|ALTER) ROLE \"?$POSTGRES_USER\"?( |;)" | grep -E '^(CREATE ROLE|ALTER ROLE|GRANT|COMMENT ON ROLE)' \
-  | sed -E -e 's/^CREATE ROLE (.*);$/DO $$BEGIN CREATE ROLE \1; EXCEPTION WHEN duplicate_object THEN NULL; END$$;/' \
-    -e 's/^(GRANT .*) GRANTED BY ("([^"]|"")*"|[^" ;]+);$/\1;/' || true)
+# Every role but the connecting one.
+roles=$(printf '%s\n' "$roles" | grep -v -E "^(CREATE|ALTER) ROLE \"?$POSTGRES_USER\"?( |;)" | ` + dbengine.PostgresRoles + ` || true)
 drops=$(t -Atc "select coalesce(string_agg(format('DROP SCHEMA %I CASCADE;', nspname), ' '), '') from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'")
 # public is recreated as PostgreSQL creates it (pg_dump leaves a default public schema out).
 public="CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC; COMMENT ON SCHEMA public IS 'standard public schema';"
