@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// The move from Railway, over the API (ADR 0025).
+// The move from Railway or Dokploy, over the API (ADR 0025, ADR 0121).
 
-// GET /projects/{projectID}/migration: null for a project that was not imported from Railway, which
+// GET /projects/{projectID}/migration: null for a project that was not imported, which
 // is most of them, so having none is an answer and not an error.
 func (s *Server) getMigration(w http.ResponseWriter, r *http.Request) {
 	p, err := s.projectFromURL(r, routeAccess(r))
@@ -42,7 +42,10 @@ func (s *Server) migrationCtx(r *http.Request, instanceAdmin bool) (*Migration, 
 		return nil, uuid.Nil, err
 	}
 	if m.FinishedAt != nil {
-		return nil, uuid.Nil, conflictError{errors.New("the move from Railway is finished")}
+		return nil, uuid.Nil, conflictError{errors.New("the move from " + sourceNames[m.Source] + " is finished")}
+	}
+	if instanceAdmin && m.Source != sourceRailway {
+		return nil, uuid.Nil, errNotYet(m)
 	}
 	var envID uuid.UUID
 	if r.URL.Query().Has("environment") {
@@ -54,6 +57,11 @@ func (s *Server) migrationCtx(r *http.Request, instanceAdmin bool) (*Migration, 
 		}
 	}
 	return m, envID, nil
+}
+
+// errNotYet refuses what a move cannot do yet: copying and switching know only Railway (ADR 0121).
+func errNotYet(m *Migration) error {
+	return conflictError{errors.New("a move from " + sourceNames[m.Source] + " cannot copy data or switch domains yet: do both by hand")}
 }
 
 // The finish and token routes also validate environment when supplied.
@@ -143,6 +151,10 @@ func (s *Server) postMigrationCopy(w http.ResponseWriter, r *http.Request) {
 	m, envID, err := s.migrationCtx(r, false)
 	if err != nil {
 		s.fail(w, err)
+		return
+	}
+	if m.Source != sourceRailway {
+		s.fail(w, errNotYet(m))
 		return
 	}
 	var in migrationCopyRequest

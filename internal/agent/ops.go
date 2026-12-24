@@ -400,17 +400,59 @@ const mysqlStripGTID = `awk '/^SET @@SESSION.SQL_LOG_BIN= *0;$/ { next } /^SET @
 // two share, so MySQL's name is tried first for both.
 const mysqlTools = `MYSQL=` + dbengine.MySQLClient + `; MYSQLDUMP=$(command -v mysqldump || command -v mariadb-dump); MYSQLADMIN=$(command -v mysqladmin || command -v mariadb-admin); `
 
-func restoreCommand(engine string) ([]string, error) {
+// restoreCommand returns the command that loads a logical backup from stdin. keepAccounts leaves the
+// database's accounts as they are: of these backups only MongoDB's holds any.
+func restoreCommand(engine string, keepAccounts bool) ([]string, error) {
 	switch engine {
 	case "postgres":
 		return []string{"sh", "-c", `PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --no-privileges --single-transaction`}, nil
 	case "mysql":
 		return []string{"sh", "-c", mysqlTools + `gunzip | ` + mysqlStripGTID + ` | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" "$MYSQL" -h 127.0.0.1 -u root`}, nil
 	case "mongo":
-		return []string{"sh", "-c", `mongorestore --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`}, nil
+		if keepAccounts {
+			return []string{"sh", "-c", `mongorestore --archive --gzip --drop --nsExclude 'admin.*' ` + mongoRoot}, nil
+		}
+		// An image before 5.0 has no mongosh to take the accounts over with: they come in with the data.
+		return []string{"sh", "-c", "command -v mongosh >/dev/null || exec mongorestore --archive --gzip --drop " + mongoRoot +
+			"\ncode=0\nmongorestore --archive --gzip " + mongoSetAccountsAside + mongoTakeAccounts}, nil
 	}
 	return nil, fmt.Errorf("one-click restore is not supported for %q yet", engine)
 }
+
+// mongoRoot signs MongoDB's tools in as the database's root user.
+const mongoRoot = `-u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin`
+
+// mongoSetAccountsAside ends a mongorestore that brings another database's accounts along, or those
+// of an earlier password. mongorestore itself would replace the root user it is signed in as: even
+// with the same password it loses its login then, before the indexes are made, and the password the
+// service has stops working. So the users and roles come in as plain collections. A backup taken while
+// another restore ran, or after one was killed, holds such collections itself: they are left out, as
+// two of a name cannot be restored.
+const mongoSetAccountsAside = `--drop --nsExclude 'admin.servera_users' --nsExclude 'admin.servera_roles' --nsExclude 'admin.servera_version' --nsFrom 'admin.system.*' --nsTo 'admin.servera_*' ` + mongoRoot + ` || code=$?
+`
+
+// mongoTakeAccounts then takes them over with the command mongorestore uses, and removes the
+// collections, whatever became of either. An account that is there already gets the password and roles
+// of the backup, for which the command has to replace all of them (drop): so those the backup does not
+// have are added to its own first, and with them the two that stay as they are, the root user and
+// Servera's read-only login.
+const mongoTakeAccounts = `RESTORED=$code mongosh --quiet ` + mongoRoot + ` --eval '
+const admin = db.getSiblingDB("admin");
+try {
+  if (process.env.RESTORED === "0") {
+    admin.servera_users.deleteMany({_id: {$in: ["admin." + process.env.MONGO_INITDB_ROOT_USERNAME, "admin.` + dbengine.Reader + `"]}});
+    ["users", "roles"].forEach(function (c) {
+      const aside = admin.getCollection("servera_" + c);
+      admin.getCollection("system." + c).find().forEach(function (d) { if (!aside.findOne({_id: d._id})) aside.insertOne(d) });
+    });
+    admin.runCommand({_mergeAuthzCollections: 1, tempUsersCollection: "admin.servera_users", tempRolesCollection: "admin.servera_roles", db: "", drop: true});
+  }
+} finally {
+  ["users", "roles", "version"].forEach(function (c) { admin.getCollection("servera_" + c).drop() });
+}
+' </dev/null >/dev/null || code=$((code ? code : 1))
+[ "$code" = 0 ] || exit "$code"
+`
 
 // Backup streams a logical dump from a running database container into the node's
 // backup directory, fsyncs it and returns its checksum. The file is written to a
@@ -489,7 +531,7 @@ func writeBackupFile(backupDir, location string, produce func(io.Writer) error) 
 
 // Restore verifies a backup's checksum and streams it into the database.
 func (r *Runtime) Restore(ctx context.Context, backupDir string, req protocol.RestoreRequest) error {
-	cmd, err := restoreCommand(req.Engine)
+	cmd, err := restoreCommand(req.Engine, req.KeepAccounts)
 	if err != nil {
 		return err
 	}
@@ -789,21 +831,15 @@ counts "$s" "$t"
 `
 
 // mongoImportScript copies every database of the source (mongorestore --drop replaces each
-// collection it brings, the admin database's users too), then counts the documents of every
+// collection it brings) and its accounts but the root user, then counts the documents of every
 // collection on both sides.
 const mongoImportScript = `set -e -o pipefail
-mongodump --archive --uri "$SOURCE_URL" | mongorestore --archive --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin
-counts() { awk -F'\t' 'FILENAME == ARGV[1] { s[$1] = $2; next } { seen[$1] = 1; print "count\t" $1 "\t" (($1 in s) ? s[$1] : -1) "\t" $2 } END { for (k in s) if (!(k in seen)) print "count\t" k "\t" s[k] "\t-1" }' "$1" "$2"; }
+code=0
+mongodump --archive --uri "$SOURCE_URL" | mongorestore --archive ` + mongoSetAccountsAside + mongoTakeAccounts + `counts() { awk -F'\t' 'FILENAME == ARGV[1] { s[$1] = $2; next } { seen[$1] = 1; print "count\t" $1 "\t" (($1 in s) ? s[$1] : -1) "\t" $2 } END { for (k in s) if (!(k in seen)) print "count\t" k "\t" s[k] "\t-1" }' "$1" "$2"; }
 js='db.getMongo().getDBNames().filter(function (d) { return ["admin", "local", "config"].indexOf(d) < 0 }).forEach(function (d) { var x = db.getSiblingDB(d); x.getCollectionNames().filter(function (c) { return c.indexOf("system.") !== 0 }).forEach(function (c) { print(d + "." + c + "\t" + x.getCollection(c).countDocuments({})) }) })'
 src=$(mktemp); tgt=$(mktemp)
 mongosh --quiet "$SOURCE_URL" --eval "$js" >"$src" 2>/dev/null || : >"$src"
 mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "$js" >"$tgt" 2>/dev/null || : >"$tgt"
-# The dump carries the source's admin database, users included: when they differ, the copy now
-# answers to the source's credentials.
-if [ ! -s "$tgt" ]; then
-  here=$(printf '%s' "$SOURCE_URL" | sed -E 's#^mongodb(\+srv)?://([^@/]*@)?[^/?]*#mongodb://\2127.0.0.1:27017#')
-  mongosh --quiet "$here" --eval "$js" >"$tgt" 2>/dev/null || : >"$tgt"
-fi
 counts "$src" "$tgt"; rm -f "$src" "$tgt"
 `
 

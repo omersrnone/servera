@@ -178,7 +178,7 @@ func TestAskingRoutesHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.exec(t, `UPDATE rebuilds SET status='switched', switched_at=now()`)
-	m := &Migration{ID: uuid.New(), ProjectID: f.project.ID, RailwayProjectID: "r", Environments: []MigrationEnv{{EnvironmentID: f.env.ID, Name: "production",
+	m := &Migration{ID: uuid.New(), ProjectID: f.project.ID, Source: sourceRailway, SourceProjectID: "r", Environments: []MigrationEnv{{EnvironmentID: f.env.ID, Name: "production",
 		Services: []MigrationService{{ServiceID: f.service.ID, Name: "postgres", Kind: "database", Engine: "postgres"}}, Copies: []MigrationCopy{}}}}
 	if err := f.store.CreateMigration(ctx, m, "token"); err != nil {
 		t.Fatal(err)
@@ -281,6 +281,7 @@ func TestAskingRoutesHold(t *testing.T) {
 		"POST /services/{serviceID}/database/rows":      {{db + "/database/rows" + env, `{"table":"public.users","changes":[{"op":"delete","key":{"id":"1"}}]}`, "change the data of"}},
 		"POST /services/{serviceID}/database/key":       {{db + "/database/key" + env, `{}`, "change the data of"}},
 		"POST /services/{serviceID}/database/documents": {{db + "/database/documents" + env, `{}`, "change the data of"}},
+		"POST /services/{serviceID}/database/actions":   {{db + "/database/actions" + env, `{"action":"finish-upgrade"}`, "change the data of"}},
 		"POST /services/{serviceID}/database/extensions": {
 			{db + "/database/extensions" + env, `{"name":"pg_trgm","install":false}`, "change the data of"}},
 		"POST /services/{serviceID}/database/rebuild/rollback": {{db + "/database/rebuild/rollback" + env, "", "take postgres in shop / production back to before its upgrade"}},

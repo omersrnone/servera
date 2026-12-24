@@ -19,12 +19,12 @@ const copy = (serviceId: string, state: MigrationCopy['state'] = 'done', o: Part
 })
 
 const env = (o: Partial<MigrationEnv> = {}): MigrationEnv => ({
-  railwayId: 'e',
+  sourceId: 'e',
   name: 'production',
   environmentId: 'env',
   services: [
-    { railwayId: 'r1', serviceId: 'web', name: 'web', kind: 'app' },
-    { railwayId: 'r2', serviceId: 'db', name: 'db', kind: 'database', engine: 'postgres' },
+    { sourceId: 'r1', serviceId: 'web', name: 'web', kind: 'app' },
+    { sourceId: 'r2', serviceId: 'db', name: 'db', kind: 'database', engine: 'postgres' },
   ],
   copies: [],
   ...o,
@@ -92,7 +92,7 @@ describe('the steps of a move', () => {
   })
 
   it('has only the steps there is something for', () => {
-    const plain = env({ services: [{ railwayId: 'r1', serviceId: 'web', name: 'web', kind: 'app' }] })
+    const plain = env({ services: [{ sourceId: 'r1', serviceId: 'web', name: 'web', kind: 'app' }] })
     expect(readMove(plain, [service('web')])?.steps.map((s) => s.id)).toEqual(['import', 'services', 'finish'])
     expect(readMove(plain, [web])?.steps.map((s) => s.id)).toEqual(['import', 'services', 'switch', 'finish'])
     // Without a domain there is nothing to switch, only data to bring once more.

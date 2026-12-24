@@ -190,6 +190,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	go a.syncGuardLoop(ctx)
 	go a.takeover.Start(ctx)
 	go a.runtime.RunVolumeMeter(ctx)
+	go a.runtime.RunContainerMeter(ctx)
 	go a.shipper.Run(ctx)
 	backoff := time.Second
 	for {
@@ -523,7 +524,7 @@ func (a *Agent) statusLoop(ctx context.Context, conn *wire.Conn) {
 		ws, err := a.runtime.Status(ctx)
 		if err == nil {
 			a.desiredMu.Lock()
-			st := protocol.NodeStatus{Revision: a.applied, Error: a.applyErr, Workloads: ws, Capacity: a.capacity(ctx), VolumeSize: a.runtime.VolumeSizes(), EnvNetworks: a.runtime.EnvNetworks(), Takeover: a.takeover.Status(),
+			st := protocol.NodeStatus{Revision: a.applied, Error: a.applyErr, Workloads: ws, Capacity: a.capacity(ctx), VolumeSize: a.runtime.VolumeSizes(), Others: a.runtime.OtherContainers(), Disk: a.runtime.DiskUse(), EnvNetworks: a.runtime.EnvNetworks(), Takeover: a.takeover.Status(),
 				LastRequests: a.access.LastRequests(), NetworkAddrs: a.runtime.selfAddrs(ctx), Functions: a.runtime.gw.statuses(),
 				MeshHandshakes: a.runtime.meshHandshakes(ctx)}
 			a.desiredMu.Unlock()
@@ -677,6 +678,11 @@ func (a *Agent) handleRequest(ctx context.Context, cancel context.CancelFunc, co
 		var p protocol.MySQLProbeRequest
 		if err = json.Unmarshal(req.Payload, &p); err == nil {
 			data, err = a.runtime.MySQLProbe(ctx, p)
+		}
+	case protocol.RequestMongoProbe:
+		var p protocol.MongoProbeRequest
+		if err = json.Unmarshal(req.Payload, &p); err == nil {
+			data, err = a.runtime.MongoProbe(ctx, p)
 		}
 	case protocol.RequestImportDB:
 		var p protocol.ImportDBRequest

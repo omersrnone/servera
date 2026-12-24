@@ -33,19 +33,20 @@ func TestNewMigration(t *testing.T) {
 	prod, dev := Environment{ID: uuid.New(), Name: "production"}, Environment{ID: uuid.New(), Name: "development"}
 	web, pg, mysql := Service{ID: uuid.New(), Name: "web"}, Service{ID: uuid.New(), Name: "Postgres"}, Service{ID: uuid.New(), Name: "MySQL"}
 	plan := &ImportPlan{ProjectName: "Shop", Environments: []*ImportEnvPlan{
-		{RailwayID: "rw-prod", Name: "production", Services: []ImportServicePlan{
-			{RailwayID: "rw-web", Kind: "app"}, {RailwayID: "rw-pg", Kind: "database", Template: "postgres", DataCopy: true}, {RailwayID: "rw-mysql", Kind: "database", Template: "mysql", DataCopy: true},
+		{SourceID: "rw-prod", Name: "production", Services: []ImportServicePlan{
+			{SourceID: "rw-web", Kind: "app"}, {SourceID: "rw-pg", Kind: "database", Template: "postgres", DataCopy: true}, {SourceID: "rw-mysql", Kind: "database", Template: "mysql", DataCopy: true},
 		}},
-		{RailwayID: "rw-dev", Name: "development", Services: []ImportServicePlan{{RailwayID: "rw-web", Kind: "app"}}},
+		{SourceID: "rw-dev", Name: "development", Services: []ImportServicePlan{{SourceID: "rw-web", Kind: "app"}}},
 	}}
 	res := &ImportResult{Project: Project{ID: uuid.New()}, Environments: []Environment{prod, dev},
 		services: map[string]Service{"rw-web": web, "rw-pg": pg, "rw-mysql": mysql}}
-	m := newMigration("rw-project", plan, res, uuid.New())
-	if m.RailwayProjectName != "Shop" || len(m.Environments) != 2 {
+	m := &Migration{Source: sourceRailway, SourceProjectID: "rw-project"}
+	m.record(plan, res, uuid.New())
+	if m.SourceProjectName != "Shop" || len(m.Environments) != 2 {
 		t.Fatalf("migration: %+v", m)
 	}
 	p := m.Environments[0]
-	if p.EnvironmentID != prod.ID || p.RailwayID != "rw-prod" || len(p.Services) != 3 {
+	if p.EnvironmentID != prod.ID || p.SourceID != "rw-prod" || len(p.Services) != 3 {
 		t.Fatalf("production: %+v", p)
 	}
 	engines := []string{}

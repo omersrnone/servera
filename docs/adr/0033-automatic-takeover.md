@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-10); built as a beta (2026-12-10); tested on real servers
   (2026-12-10, section 5e), for 72 hours (2026-12-21) and under the simulation's faults (2026-12-24,
-  section 5f); still a beta until `TakeoverDeep.cfg` has run to its end (section 5)
+  section 5f); still a beta until 12 more hours under load on the code of section 5f
 - **Date:** 2026-12-10
 
 ## Context
@@ -171,8 +171,10 @@ explores every order of events within the model's bounds:
   the register names as the primary. With three writes and two takeovers TLC explored 11,987,064
   distinct states: **no violation**. `TakeoverDeep.cfg` (four writes, three takeovers) ran for an
   hour on a laptop and explored 136 million distinct states without a violation before it was
-  stopped: not exhaustive, and run again on a larger machine before the feature leaves beta. Three flawed variants show the property is not true by
-  accident:
+  stopped. On 2026-12-24 it ran to its end: told that the two servers can change places, and so can the
+  writes (`SYMMETRY`), TLC has up to 48 times fewer states to visit for the same cases. It explored all
+  11,380,976 of them in two and a half minutes: **no violation**. It is in CI since, and the smaller
+  check with it (1,029,242 states). Three flawed variants show the property is not true by accident:
   - *the primary stops waiting for its standby on its own* (today's sync guard): a lost write in 5
     steps (write, stop waiting, takeover, acknowledgement);
   - *`sync` recorded as soon as commits wait again*: a lost write in 8 steps. This is why the

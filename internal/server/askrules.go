@@ -614,6 +614,21 @@ func askDatabaseQuery(s *Server, r *http.Request) (*question, error) {
 	return s.inside(r.Context(), t.sv, t.env, changeData)
 }
 
+func askDatabaseAction(s *Server, r *http.Request) (*question, error) {
+	t, err := s.dbTarget(r, routeAccess(r))
+	if err != nil {
+		return nil, err
+	}
+	var in dbActionRequest
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	if in.Action != "finish-upgrade" {
+		return nil, nil // the others change nothing that is kept
+	}
+	return s.inside(r.Context(), t.sv, t.env, changeData) // the release before cannot open the data any more
+}
+
 func askDatabaseExtension(s *Server, r *http.Request) (*question, error) {
 	t, err := s.dbTarget(r, routeAccess(r))
 	if err != nil {
@@ -1188,7 +1203,8 @@ func askPatchDomain(s *Server, r *http.Request) (*question, error) {
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
-	if in.Protected == nil || *in.Protected || !d.Protected {
+	keeps := in.Keep && d.Unasked && (in.Protected == nil || !*in.Protected)
+	if !keeps && (in.Protected == nil || *in.Protected || !d.Protected) {
 		return nil, nil
 	}
 	env, err := s.store.GetEnvironment(r.Context(), d.EnvironmentID)
@@ -1198,6 +1214,11 @@ func askPatchDomain(s *Server, r *http.Request) (*question, error) {
 	where, err := s.place(r.Context(), sv.ProjectID, &env)
 	if err != nil {
 		return nil, err
+	}
+	if keeps {
+		return inProject(sv.ProjectID, &env.ID, &sv.ID, routeAccess(r), "keep "+d.Hostname+" open to everyone", func(ctx context.Context) []string {
+			return []string{sv.Name + " in " + where, "Servera opened it by itself; nothing had asked for it"}
+		}), nil
 	}
 	return inProject(sv.ProjectID, &env.ID, &sv.ID, routeAccess(r), "open "+d.Hostname+" to everyone", func(ctx context.Context) []string {
 		return []string{sv.Name + " in " + where, "Only your team can open it now"}

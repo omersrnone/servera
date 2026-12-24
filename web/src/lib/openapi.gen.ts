@@ -697,7 +697,7 @@ export interface paths {
         delete: operations["deleteDomain"];
         options?: never;
         head?: never;
-        /** @description Changes a domain: protected puts it behind sign-in, open only to people who can see its project; rateLimit caps each client address's requests, and requests 0 removes the cap. */
+        /** @description Changes a domain: protected puts it behind sign-in, open only to people who can see its project; rateLimit caps each client address's requests, and requests 0 removes the cap; keep leaves an address open that Servera had opened by itself. */
         patch: operations["patchDomain"];
         trace?: never;
     };
@@ -1039,6 +1039,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/import/dokploy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Also requires a member of the target workspace, which defaults to the caller's first workspace. The key is not kept. */
+        post: operations["importDokploy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/import/dokploy/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Previews the services and environments to import without their secret values. Dokploy is only read. */
+        post: operations["importDokployPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/import/dokploy/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Lists the projects a Dokploy API key can read. */
+        post: operations["importDokployProjects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/import/railway": {
         parameters: {
             query?: never;
@@ -1237,6 +1288,40 @@ export interface paths {
         put?: never;
         /** @description A paired app confirms the account's password and second step: for ten minutes its token may use the settings that otherwise need the dashboard (ADR 0079). Device tokens only. */
         post: operations["confirmDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires a dashboard session or a paired app's token. Mails a code to the new address. Without an email server only an administrator of the installation can change theirs, at once. */
+        post: operations["changeEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/email/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Requires a dashboard session or a paired app's token. Changes the address with the code mailed to it, and signs out the account's other sessions. */
+        post: operations["confirmEmail"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2998,7 +3083,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Stages a database image change for the next deploy. MySQL and MariaDB require a version in the body. */
+        /** @description Stages a database image change for the next deploy. MySQL, MariaDB and MongoDB require a version in the body. */
         post: operations["dbUpdateImage"];
         delete?: never;
         options?: never;
@@ -4604,6 +4689,8 @@ export interface components {
             name: string;
         };
         AccountSecurity: {
+            /** @description Why the account's email address cannot be changed; empty when it can. */
+            emailFixed: string;
             /** Format: date-time */
             enabledAt: null | string;
             /** @description Whether the account has a password. One made by an identity provider has none, and no second step here. */
@@ -5097,6 +5184,16 @@ export interface components {
             sourceType: string;
             zone: string;
         };
+        ChangeEmailRequest: {
+            /** @description Authenticator or recovery code, required while two-step sign-in is enabled. */
+            code?: string;
+            email: string;
+            password: string;
+        };
+        ChangeEmailResponse: {
+            /** @description Whether a code was mailed to the new address, which changes once POST /me/email/confirm has it. False when the address has changed already. */
+            codeSent: boolean;
+        };
         ChangePasswordRequest: {
             current: string;
             new: string;
@@ -5437,6 +5534,10 @@ export interface components {
             bind?: boolean;
             path: string;
             source?: string;
+        };
+        ConfirmEmailRequest: {
+            /** @description The code mailed to the new address. */
+            code: string;
         };
         ConfirmRequest: {
             /** @description Authenticator or recovery code, required while two-step sign-in is enabled. */
@@ -5891,7 +5992,7 @@ export interface components {
             name: string;
         };
         DbUpdateImageRequest: {
-            /** @description The target LTS series for MySQL or MariaDB. */
+            /** @description The target series for MySQL, MariaDB or MongoDB, one of the upgrades its version lists. */
             version: string;
         };
         DbUpdateImageResponse: {
@@ -6149,6 +6250,32 @@ export interface components {
             /** @description Close the notice that the installation was upgraded to this version. */
             seen?: string;
         };
+        DokployImportRequest: {
+            /** @description Whether every service is deployed right away, databases first (default true). */
+            deploy?: boolean;
+            /** @description Environments to import; all of them when empty. */
+            environmentIds?: string[];
+            /** @description A Dokploy API key. */
+            key: string;
+            projectId: string;
+            /** @description Where Dokploy is opened: https://dokploy.example.com. Plain http:// only on a private network. */
+            url: string;
+            /** @description Custom domains to leave out. */
+            withoutDomains?: string[];
+            /** @description Source IDs of services to leave out. */
+            withoutServices?: string[];
+            /**
+             * Format: uuid
+             * @description Where the project is created: your first workspace when empty.
+             */
+            workspaceId?: string;
+        };
+        DokployProjectsRequest: {
+            /** @description A Dokploy API key. */
+            key: string;
+            /** @description Where Dokploy is opened: https://dokploy.example.com. Plain http:// only on a private network. */
+            url: string;
+        };
         Domain: {
             cloudflare?: components["schemas"]["DomainCloudflare"];
             cloudflareZone?: string;
@@ -6173,6 +6300,8 @@ export interface components {
             status: "pending" | "active" | "error";
             statusDetail: string;
             targetPort: null | number;
+            /** @description An earlier version of Servera opened it by itself, although nothing asked for it: keep it (PATCH keep), protect it or remove it. */
+            unasked?: boolean;
         };
         DomainCheckOf: {
             detail: string;
@@ -6870,15 +6999,22 @@ export interface components {
         ImportEnvPlan: {
             checklist: string[];
             name: string;
-            railwayId: string;
+            /** @description What of the environment does not come over, where no service in the plan can say it. */
+            notes?: string[];
+            /** @description The same as sourceId, for a project from Railway. */
+            railwayId?: string;
             services: components["schemas"]["ImportServicePlan"][];
             sharedVariables: string[];
+            /** @description Its ID where it comes from. */
+            sourceId: string;
         };
         ImportPlan: {
             checklist: string[];
             domains: components["schemas"]["ImportDomain"][] | null;
             environments: components["schemas"]["ImportEnvPlan"][];
             projectName: string;
+            /** @enum {string} */
+            source: "railway" | "dokploy";
         };
         ImportRequest: {
             copyData?: boolean;
@@ -6912,13 +7048,18 @@ export interface components {
             domainPort?: number;
             generateDomain: boolean;
             kind: string;
+            /** @description Mount paths of further volumes. */
+            moreVolumes?: string[];
             name: string;
-            railwayId: string;
+            /** @description The same as sourceId, for a project from Railway. */
+            railwayId?: string;
             /** @description Variables that named a *.up.railway.app address and name the service here now; only after the import. */
             repointed?: string[];
+            /** @description Its ID where it comes from. */
+            sourceId: string;
             tcpProxyPorts?: number[];
             template?: string;
-            /** @description Railway IDs of the services this one's variables lead to. */
+            /** @description Source IDs of the services this one's variables lead to. */
             uses?: string[];
             variables: string[];
             volumeMount?: string;
@@ -7169,10 +7310,16 @@ export interface components {
             id: string;
             /** Format: uuid */
             projectId: string;
-            railwayProjectId: string;
-            railwayProjectName: string;
+            /** @description The same as sourceProjectId, for a project from Railway. */
+            railwayProjectId?: string;
+            /** @description The same as sourceProjectName, for a project from Railway. */
+            railwayProjectName?: string;
             /** @enum {string} */
-            source: "railway";
+            source: "railway" | "dokploy";
+            sourceProjectId: string;
+            sourceProjectName: string;
+            /** @description Where the source answers, for one that runs at an address of its own (Dokploy). */
+            sourceUrl?: string;
         };
         MigrationCopy: {
             counts: components["schemas"]["ImportCount"][] | null;
@@ -7197,8 +7344,9 @@ export interface components {
             /** Format: uuid */
             environmentId: string;
             name: string;
-            railwayId: string;
+            railwayId?: string;
             services: components["schemas"]["MigrationService"][];
+            sourceId: string;
         };
         MigrationService: {
             /** @enum {string} */
@@ -7206,9 +7354,10 @@ export interface components {
             /** @enum {string} */
             kind: "app" | "database";
             name: string;
-            railwayId: string;
+            railwayId?: string;
             /** Format: uuid */
             serviceId: string;
+            sourceId: string;
         };
         MirrorStats: {
             deleted: number;
@@ -7229,8 +7378,11 @@ export interface components {
             result: unknown;
         };
         MongoVersionInfo: {
+            /** @description The release whose format the data is in (featureCompatibilityVersion): older than the server's until its upgrade is finished. */
+            compatibility: string;
             image: string;
             support?: components["schemas"]["Support"];
+            upgrades: string[];
             version: string;
         };
         Monitor: {
@@ -7452,6 +7604,8 @@ export interface components {
         NodeContainer: {
             /** Format: double */
             cpuPercent: number;
+            /** Format: int64 */
+            diskBytes: number;
             memoryBytes: number;
             name: string;
             state: string;
@@ -7459,13 +7613,27 @@ export interface components {
         NodeContents: {
             building: components["schemas"]["NodeBuild"][];
             buildsFor: string[];
+            /** @description Every running container that belongs to no service of a project: what others has, Servera's own, and what somebody else started. Missing while the server's agent does not say (an older one never does): others is then all that is known. */
+            containers?: components["schemas"]["NodeContainer"][];
             deleted: string[];
+            disk?: components["schemas"]["NodeDisk"];
             emptying?: components["schemas"]["NodeEmptying"];
             onlyBackups: number;
+            /** @description The builds and jobs Servera runs on the server that belong to no known service. They are in containers too. */
             others: components["schemas"]["NodeContainer"][];
             reported: boolean;
             services: components["schemas"]["NodeService"][];
             volumes: components["schemas"]["NodeVolume"][];
+        };
+        NodeDisk: {
+            /** Format: int64 */
+            buildCache: number;
+            /** Format: int64 */
+            images: number;
+            /** Format: int64 */
+            otherVolumes: number;
+            /** Format: int64 */
+            system: number;
         };
         NodeEmptying: {
             detail?: string;
@@ -7509,6 +7677,8 @@ export interface components {
             containers: number;
             /** Format: double */
             cpuPercent: number;
+            /** Format: int64 */
+            diskBytes: number;
             /** Format: uuid */
             environmentId: string;
             environmentName: string;
@@ -7768,6 +7938,8 @@ export interface components {
             updatedVariables: string[] | null;
         };
         PatchDomainRequest: {
+            /** @description An unasked address stays as it is, and is no longer something to look at. */
+            keep?: boolean;
             /** @description Only people who can see the project get through, after signing in to Servera. */
             protected?: boolean;
             /** @description Requests one client address may make per window; beyond it the edge answers 429. Requests 0 removes the limit. */
@@ -11840,6 +12012,102 @@ export interface operations {
             };
         };
     };
+    importDokploy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DokployImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    importDokployPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DokployImportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPlan"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    importDokployProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DokployProjectsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RailwayProject"][];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     importRailway: {
         parameters: {
             query?: never;
@@ -12303,6 +12571,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConfirmResponse"];
                 };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    changeEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeEmailResponse"];
+                };
+            };
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    confirmEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: {
                 headers: {
@@ -16341,6 +16671,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DbActionResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldCall"];
                 };
             };
             default: {

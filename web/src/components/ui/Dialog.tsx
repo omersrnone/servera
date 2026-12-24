@@ -50,6 +50,8 @@ export function DialogContent({
         onCloseAutoFocus={(e) => {
           if (!before.current || before.current === document.body) return
           e.preventDefault()
+          // The dialog led to another page, which has the focus already.
+          if (!before.current.isConnected && document.activeElement !== document.body) return
           giveFocusBack(before.current)
         }}
         tabIndex={-1}

@@ -99,7 +99,7 @@ export const canMoveBack = (co: Cutover | undefined) =>
 const MINUTE = 60_000
 
 /** The steps of the move for one environment; undefined while its services are not known yet. */
-export function readMove(env: MigrationEnv, services: CanvasService[], now = Date.now()): Moving | undefined {
+export function readMove(env: MigrationEnv, services: CanvasService[], now = Date.now(), source: Migration['source'] = 'railway'): Moving | undefined {
   if (moved(env, services).length === 0) return undefined
   const co = env.cutover
   const domains = customDomains(env, services)
@@ -117,7 +117,8 @@ export function readMove(env: MigrationEnv, services: CanvasService[], now = Dat
     list.push({ id: 'data', title: 'Copy the data', done: past || dbs.every((d) => d.state === 'done'), result: compared(env) })
   }
   list.push({ id: 'services', title: 'Check the services', done: past || (well.problems.length === 0 && !well.busy) })
-  if (co || domains.length > 0 || dbs.length > 0) {
+  // Only Railway's apps can be paused and its domains switched so far (ADR 0121).
+  if (source === 'railway' && (co || domains.length > 0 || dbs.length > 0)) {
     list.push({
       id: 'switch',
       title: co?.state === 'moving-back' ? 'Move back to Railway' : domains.length > 0 ? 'Switch to Servera' : 'Copy the data a last time',

@@ -385,6 +385,9 @@ type Domain struct {
 	// Protected: only people who can see the project get through, after signing in to Servera
 	// (ADR 0058).
 	Protected bool `json:"protected"`
+	// Unasked: opened by itself, by an earlier version, for a service that came with a file or a move that
+	// gave it no address. A person keeps it, puts it behind sign-in or removes it.
+	Unasked bool `json:"unasked,omitempty" description:"An earlier version of Servera opened it by itself, although nothing asked for it: keep it (PATCH keep), protect it or remove it."`
 	// PreviousHostname is the name it had under the apps domain before a move; it is served too
 	// until the old names are retired (ADR 0095).
 	PreviousHostname string `json:"previousHostname,omitempty"`
@@ -1107,6 +1110,12 @@ func (s *Store) GetEnvironment(ctx context.Context, id uuid.UUID) (Environment, 
 	return e, mapErr(err)
 }
 
+// mayBeOpen says of the instance si whether its copy in a new environment may get a domain by itself: it has
+// one, or it could still get one. One that ran without stays inside there too, and so does one whose domain
+// a person removed.
+const mayBeOpen = `(EXISTS (SELECT 1 FROM domains d WHERE d.service_id=si.service_id AND d.environment_id=si.environment_id AND NOT d.unasked)
+	OR si.auto_domain AND NOT EXISTS (SELECT 1 FROM deployments dep WHERE dep.service_id=si.service_id AND dep.environment_id=si.environment_id AND dep.live_at IS NOT NULL))`
+
 // CreateEnvironment creates an environment and copies every service's config, variables
 // and volume definitions from the source environment (data is not copied).
 func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name string, from *uuid.UUID) (Environment, error) {
@@ -1127,12 +1136,13 @@ func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name
 		if from == nil {
 			// Every service exists in every environment; without a source environment it
 			// starts unconfigured (no source), like a new service.
-			_, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config)
-				SELECT gen_random_uuid(), id, $2, '{}'::jsonb FROM services WHERE project_id=$1 AND deleted_at IS NULL AND standby_of IS NULL`, projectID, env.ID)
+			_, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config,auto_domain)
+				SELECT gen_random_uuid(), s.id, $2, '{}'::jsonb, COALESCE((SELECT bool_and(`+mayBeOpen+`) FROM service_instances si WHERE si.service_id=s.id), true)
+				FROM services s WHERE s.project_id=$1 AND s.deleted_at IS NULL AND s.standby_of IS NULL`, projectID, env.ID)
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config)
-			SELECT gen_random_uuid(), si.service_id, $2, si.config FROM service_instances si
+		if _, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config,auto_domain)
+			SELECT gen_random_uuid(), si.service_id, $2, si.config, `+mayBeOpen+` FROM service_instances si
 			JOIN services s ON s.id=si.service_id AND s.deleted_at IS NULL AND s.standby_of IS NULL WHERE si.environment_id=$1`, *from, env.ID); err != nil {
 			return err
 		}
@@ -1359,6 +1369,9 @@ type NewService struct {
 	// Compose service with several volumes).
 	VolumeMount string
 	MoreVolumes []string
+	// Private keeps it without a domain when it turns out to answer HTTP (autoDomain): what it came with
+	// says which services have one.
+	Private bool
 	// StandbyOf makes the service a standby of that database (ADR 0032).
 	StandbyOf *uuid.UUID
 	// RestoredFrom is the database whose data it is made with.
@@ -1442,8 +1455,8 @@ func (s *Store) CreateService(ctx context.Context, ns NewService) (Service, erro
 			return err
 		}
 		for _, envID := range envIDs {
-			if _, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config) VALUES ($1,$2,$3,$4)`,
-				ids.New(), sv.ID, envID, cfg); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO service_instances (id,service_id,environment_id,config,auto_domain) VALUES ($1,$2,$3,$4,$5)`,
+				ids.New(), sv.ID, envID, cfg, !ns.Private); err != nil {
 				return err
 			}
 			for k, v := range ns.Variables {
@@ -1739,12 +1752,12 @@ func (s *Store) SetVolumeNode(ctx context.Context, id, nodeID uuid.UUID) error {
 // ---- domains ------------------------------------------------------------------------
 
 const domainCols = `id,service_id,environment_id,hostname,kind,target_port,status,status_detail,created_at,
-	dns_state,dns_detail,dns_found,dns_provider,dns_checked_at,cert_expires_at,cf_state,protected,rate_limit,COALESCE(previous_hostname,''),reached_at,failing_since`
+	dns_state,dns_detail,dns_found,dns_provider,dns_checked_at,cert_expires_at,cf_state,protected,rate_limit,COALESCE(previous_hostname,''),reached_at,failing_since,unasked`
 
 func scanDomain(r pgx.Row) (Domain, error) {
 	var d Domain
 	err := r.Scan(&d.ID, &d.ServiceID, &d.EnvironmentID, &d.Hostname, &d.Kind, &d.TargetPort, &d.Status, &d.StatusDetail, &d.CreatedAt,
-		&d.DNS.State, &d.DNS.Detail, &d.DNS.Found, &d.DNS.Provider, &d.DNS.CheckedAt, &d.DNS.CertExpiresAt, &d.Cloudflare, &d.Protected, &d.RateLimit, &d.PreviousHostname, &d.ReachedAt, &d.FailingSince)
+		&d.DNS.State, &d.DNS.Detail, &d.DNS.Found, &d.DNS.Provider, &d.DNS.CheckedAt, &d.DNS.CertExpiresAt, &d.Cloudflare, &d.Protected, &d.RateLimit, &d.PreviousHostname, &d.ReachedAt, &d.FailingSince, &d.Unasked)
 	if d.DNS.Found == nil {
 		d.DNS.Found = []string{}
 	}

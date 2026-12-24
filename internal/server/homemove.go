@@ -704,6 +704,7 @@ var longWork = map[string]bool{
 	"POST /services/{serviceID}/database/rebuild/finish":   true,
 	"POST /backups/{backupID}/restore":                     true,
 	"POST /import/railway":                                 true,
+	"POST /import/dokploy":                                 true,
 	"POST /projects/{projectID}/migration/cutover":         true,
 	"POST /projects/{projectID}/migration/move-back":       true,
 	"POST /projects/{projectID}/migration/copy":            true,

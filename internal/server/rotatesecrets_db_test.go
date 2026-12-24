@@ -98,7 +98,7 @@ func newSealedFixture(t *testing.T) sealedFixture {
 	phone := phoneSubscription{DeviceID: ids.New(), UserID: u.ID, RelayURL: "https://relay.example.com", grant: "a grant", PublicKey: make([]byte, 32), Events: []string{}}
 	must(st.savePhoneSubscription(ctx, phone))
 	must(st.CreateBucketInstance(ctx, BucketInstance{ServiceID: f.db.ID, EnvironmentID: f.base.ID, BucketName: "b", GarageBucketID: "g", AccessKeyID: "k", Secret: "a bucket's secret"}))
-	m := &Migration{ProjectID: f.project.ID, RailwayProjectID: "r"}
+	m := &Migration{ProjectID: f.project.ID, Source: sourceRailway, SourceProjectID: "r"}
 	must(st.CreateMigration(ctx, m, "a Railway token"))
 	for col, secret := range map[string]string{"totp_secret_enc": "a second step", "totp_pending_enc": "one being set up"} {
 		_, err := st.db.Exec(ctx, `UPDATE users SET `+col+`=$2 WHERE id=$1`, u.ID, st.box.Seal([]byte(secret), totpAAD(u.ID)))

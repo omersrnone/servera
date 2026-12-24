@@ -247,6 +247,9 @@ export const api = {
   renamePasskey: (id: UUID, name: string) => request<Passkey>('PATCH', `/account/passkeys/${id}`, { body: { name } satisfies Schemas['RenamePasskeyRequest'] }),
   removePasskey: (id: UUID, input: Schemas['RemovePasskeyRequest']) => request<void>('DELETE', `/account/passkeys/${id}`, { body: input }),
   accountSecurity: () => request<AccountSecurity>('GET', '/me/security'),
+  /** Another address to sign in with: at once, or once the code mailed to it is confirmed. */
+  changeEmail: (input: Schemas['ChangeEmailRequest']) => request<Schemas['ChangeEmailResponse']>('POST', '/me/email', { body: input }),
+  confirmEmail: (input: Schemas['ConfirmEmailRequest']) => request<void>('POST', '/me/email/confirm', { body: input }),
   changePassword: (input: Schemas['ChangePasswordRequest']) => request<void>('POST', '/me/password', { body: input }),
   twoStepSetup: () => request<TwoStepSetup>('POST', '/me/two-step/setup'),
   twoStepEnable: (code: string) =>
@@ -528,6 +531,8 @@ export const api = {
     request<Domain>('POST', `/services/${id}/domains`, { query: env(environmentId), body: input }),
   deleteDomain: (domainId: UUID) => request<void>('DELETE', `/domains/${domainId}`),
   /** Puts a domain behind sign-in, or opens it again (ADR 0058). */
+  /** An address Servera had opened by itself stays, and is no longer something to look at. */
+  keepDomain: (domainId: UUID) => request<Domain>('PATCH', `/domains/${domainId}`, { body: { keep: true } }),
   setDomainProtected: (domainId: UUID, on: boolean) => request<Domain>('PATCH', `/domains/${domainId}`, { body: { protected: on } }),
   /** Requests 0 removes the limit (ADR 0063). */
   setDomainRateLimit: (domainId: UUID, rateLimit: { requests: number; windowSeconds: number }) =>
@@ -838,7 +843,7 @@ export const api = {
     request<ImageUpdate[]>('GET', `/projects/${projectId}/image-updates`, { query: env(environmentId) }),
   applyImageUpdate: (id: UUID, environmentId: UUID) =>
     request<Deployment>('POST', `/services/${id}/image-update`, { query: env(environmentId) }),
-  mysqlUpgrade: (id: UUID, environmentId: UUID, version: string) =>
+  dbUpgrade: (id: UUID, environmentId: UUID, version: string) =>
     request<Schemas['DbUpdateImageResponse']>('POST', `/services/${id}/database/update-image`, {
       query: env(environmentId),
       body: { version } satisfies Schemas['DbUpdateImageRequest'],
@@ -870,6 +875,9 @@ export const api = {
     request<RailwayProject[]>('POST', '/import/railway/projects', { body: { token } satisfies Schemas['RailwayProjectsRequest'] }),
   railwayPlan: (input: ImportRequest) => request<ImportPlan>('POST', '/import/railway/plan', { body: input }),
   railwayImport: (input: ImportRequest) => request<ImportResult>('POST', '/import/railway', { body: input }),
+  dokployProjects: (input: Schemas['DokployProjectsRequest']) => request<RailwayProject[]>('POST', '/import/dokploy/projects', { body: input }),
+  dokployPlan: (input: Schemas['DokployImportRequest']) => request<ImportPlan>('POST', '/import/dokploy/plan', { body: input }),
+  dokployImport: (input: Schemas['DokployImportRequest']) => request<ImportResult>('POST', '/import/dokploy', { body: input }),
 
   /** Moves a service (and its volume) to another node; returns after a volume copy completes. */
   moveService: (id: UUID, environmentId: UUID, nodeId: UUID) =>

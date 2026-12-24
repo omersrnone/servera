@@ -37,7 +37,8 @@ function world(more: Partial<World> = {}): World {
     copied: false,
     method: 'GET',
     setMethod: vi.fn(),
-    create: { bucket: nothing, empty: nothing, image: nothing, database: nothing, template: nothing, function: nothing, functionOf: nothing, job: nothing, repo: nothing, apps: nothing, compose: nothing } as unknown as World['create'],
+    create: { bucket: nothing, emptyService: vi.fn(), emptyProject: nothing, image: nothing, database: nothing, template: nothing, function: nothing, functionOf: nothing, job: nothing, repo: nothing, apps: nothing, compose: nothing } as unknown as World['create'],
+    nameProject: vi.fn(),
     go: vi.fn(),
     pick: vi.fn(),
     begin: vi.fn(),
@@ -47,6 +48,7 @@ function world(more: Partial<World> = {}): World {
     importCompose: vi.fn(),
     openCompose: vi.fn(),
     railway: nothing,
+    dokploy: nothing,
     copyPrompt: nothing,
     openAgents: nothing,
     openSources: nothing,
@@ -66,13 +68,33 @@ const press = (v: View, name: string) => v.items.find((i) => i.name === name)!.a
 
 describe('what is typed', () => {
   it('begins with the ways to start', () => {
-    expect(rows(startView('', world()))).toHaveLength(12)
+    expect(rows(startView('', world({ admin: true })))).toHaveLength(13)
+    // Only an administrator moves a project from Dokploy.
+    expect(rows(startView('', world({ admin: false })))).toHaveLength(12)
     expect(rows(startView('', world())).at(-1)).toBe('Empty Project')
     expect(rows(startView('', world({ home: false }))).at(-1)).toBe('Empty Service')
+  })
+  it('asks for the name of an empty project, and not for that of an empty service', () => {
+    const [home, inside] = [world(), world({ home: false })]
+    press(startView('', home), 'Empty Project')
+    expect(home.nameProject).toHaveBeenCalled()
+    press(startView('', inside), 'Empty Service')
+    expect(inside.create.emptyService).toHaveBeenCalled()
+    expect(inside.nameProject).not.toHaveBeenCalled()
   })
   it('says so when a link leads to nothing that can be added', () => {
     expect(startView('https://example.com', world())).toMatchObject({ items: [], note: { text: expect.stringMatching(/^This is not a link/) as string } })
     expect(startView('https://github.com/acme/shop', world()).note).toBeUndefined()
+  })
+  it('says who may move from Dokploy to whoever may not', () => {
+    const member = world({ admin: false })
+    for (const typed of ['dokploy', 'move from dokploy']) {
+      expect(startView(typed, member)).toMatchObject({ items: [], note: { text: expect.stringMatching(/^Only an administrator/) as string } })
+      expect(rows(startView(typed, world()))[0]).toBe('Move from Dokploy')
+      expect(startView(typed, world()).note).toBeUndefined()
+    }
+    expect(rows(startView('migrate', member))).toContain('Move from Railway')
+    expect(startView('migrate', member).note).toBeUndefined()
   })
   it('waits for the repositories only when they could answer it better', () => {
     const w = world({ repos: { pending: true }, all: { ...catalogue, repos: [] } })

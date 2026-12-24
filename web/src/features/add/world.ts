@@ -51,6 +51,8 @@ export interface World {
   setMethod: (method: RequestMethod) => void
 
   create: Create
+  /** Asks what an empty project is to be called, and makes it. */
+  nameProject: () => void
   go: (step: Step) => void
   /** Finds out whether a repository can be read and what is in it, and goes on from there. */
   pick: (repo: FoundRepo, use: Use) => Promise<unknown>
@@ -65,6 +67,7 @@ export interface World {
   /** The Compose file on a page of its own, where every setting can be changed first. */
   openCompose: (file?: ComposeFile) => Promise<unknown>
   railway: () => unknown
+  dokploy: () => unknown
   copyPrompt: (wish: string) => unknown
   openAgents: () => unknown
   openSources: () => unknown

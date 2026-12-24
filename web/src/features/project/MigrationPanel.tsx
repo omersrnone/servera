@@ -7,6 +7,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from '@/components/ui/Menu'
 import { Ext } from '@/components/ui/Steps'
 import { Tooltip } from '@/components/ui/Tooltip'
+import { SOURCES } from '@/features/railway/sources'
 import { names } from '@/features/railway/whatComes'
 import { cn } from '@/lib/cn'
 import { domainHref, domainState } from '@/lib/domainState'
@@ -33,7 +34,7 @@ interface Props {
 export function MigrationPanel(props: Props) {
   const m = useMigration(props.projectId).data
   const env = envOf(m, props.environment.id)
-  const move = env && readMove(env, props.services)
+  const move = env && readMove(env, props.services, undefined, m?.source)
   if (!m || m.finishedAt || !env || !move) return null
   return <Steps key={props.projectId} {...props} m={m} env={env} move={move} />
 }
@@ -64,7 +65,8 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
   const acting = co?.state === 'running' || co?.state === 'moving-back'
   const switched = steps.some((s) => s.id === 'switch' && s.state === 'done')
   const domains = customDomains(env, services)
-  const railway = `https://railway.com/project/${encodeURIComponent(m.railwayProjectId)}/settings`
+  const { name: from } = SOURCES[m.source]
+  const there = m.source === 'railway' ? `https://railway.com/project/${encodeURIComponent(m.sourceProjectId)}/settings` : m.sourceUrl!
 
   const details: Record<Step['id'], ReactNode> = {
     import: null,
@@ -75,7 +77,9 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
       <>
         <ProxyOff env={env} environment={environment} services={services} />
         <p>
-          Once {m.environments.length > 1 ? 'every environment' : 'everything'} works here, remove <Ext href={railway}>{m.railwayProjectName}</Ext> on Railway so that it stops billing
+          {m.source === 'dokploy' && 'Copy the data with a dump and point the domains here yourself. '}
+          Once {m.environments.length > 1 ? 'every environment' : 'everything'} works here, remove <Ext href={there}>{m.sourceProjectName}</Ext> on {from}
+          {m.source === 'railway' && ' so that it stops billing'}
         </p>
         {rights.manages && (
           <Actions>
@@ -107,8 +111,8 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
       </MenuItem>
     ),
     now.id !== 'finish' && (
-      <MenuItem key="railway" icon={<ExternalLink />} onSelect={() => window.open(railway, '_blank', 'noopener')}>
-        Open on Railway
+      <MenuItem key="railway" icon={<ExternalLink />} onSelect={() => window.open(there, '_blank', 'noopener')}>
+        Open on {from}
       </MenuItem>
     ),
     rights.manages && !acting && now.id !== 'finish' && (
@@ -123,7 +127,7 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
 
   return (
     <section
-      aria-label="Moving from Railway"
+      aria-label={`Moving from ${from}`}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || !open || e.defaultPrevented) return
         e.preventDefault()
@@ -140,7 +144,7 @@ function Steps({ projectId, environment, services, onSelect, m, env, move }: Pro
           <span aria-hidden className={cn('-mr-2.5 flex items-center overflow-hidden transition-[width,opacity] duration-panel ease-out-soft', tone && !open ? 'w-[18px]' : 'w-0 opacity-0')}>
             <Mark state="now" tone={tone} />
           </span>
-          <span className="truncate font-semibold">Moving from Railway</span>
+          <span className="truncate font-semibold">Moving from {from}</span>
           <span aria-live="polite" className="text-fg-muted tabular-nums">
             {done} of {steps.length}
           </span>
