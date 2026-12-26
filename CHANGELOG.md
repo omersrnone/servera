@@ -13,6 +13,14 @@ How to write an entry:
   upgrading (a changed default, a manual step, a deprecation). Say "Nothing to do" otherwise.
 - At release time, rename **Unreleased** to the version and date: `## v0.2.0 (2027-01-15)`.
 
+## Unreleased
+
+### Fixed
+
+- **A domain behind Cloudflare's proxy is Live when it leads here.** It said "Behind Cloudflare proxy" and asked for the
+  record to be DNS only, even when it worked. Servera now asks through Cloudflare whether one of your servers answers, so
+  the proxy can stay on ([guide](docs/guides/domains.md#what-the-states-mean)).
+
 ## v0.1.0-rc.57 (2026-12-25)
 
 ### Security
